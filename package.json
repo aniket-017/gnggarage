@@ -1,0 +1,12 @@
+{
+  "name": "gnggarage",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "api": "npm run dev -w api",
+    "mobile": "npm run start -w mobile",
+    "db:push": "npm run db:push -w api",
+    "db:seed": "npm run db:seed -w api",
+    "typecheck": "npm run typecheck -w api && npm run typecheck -w mobile"
+  }
+}

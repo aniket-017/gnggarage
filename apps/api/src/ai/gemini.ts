@@ -1,0 +1,177 @@
+import { GoogleGenAI } from '@google/genai';
+import { AI_INTENTS, AiResult, JOB_STATUSES, type Language } from '@gng/shared';
+import { env } from '../env.js';
+import { HttpError } from '../services.js';
+
+let client: GoogleGenAI | null = null;
+function ai() {
+  if (!env.geminiApiKey) throw new HttpError(503, 'GEMINI_API_KEY is not set in apps/api/.env');
+  client ??= new GoogleGenAI({ apiKey: env.geminiApiKey });
+  return client;
+}
+
+const str = { type: ['string', 'null'] };
+const num = { type: ['number', 'null'] };
+
+/** JSON schema Gemini must follow. Mirrors AiResult in @gng/shared. */
+const responseJsonSchema = {
+  type: 'object',
+  properties: {
+    intent: { type: 'string', enum: [...AI_INTENTS] },
+    transcript: { type: 'string', description: 'What was said, written as spoken (Hinglish in Roman script is fine).' },
+    plate: { ...str, description: 'Indian registration number, e.g. MH12AB1234' },
+    vehicleType: { type: ['string', 'null'], enum: ['2W', '3W', '4W', 'CV', null] },
+    make: str,
+    model: str,
+    customerName: str,
+    customerPhone: { ...str, description: '10-digit Indian mobile number' },
+    km: { ...num, description: 'Odometer reading in km' },
+    complaints: { type: 'array', items: { type: 'string' }, description: 'Problems reported, short English phrases' },
+    items: {
+      type: 'array',
+      description: 'Parts and labour to add to the job',
+      items: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['part', 'labour'] },
+          name: { type: 'string' },
+          qty: { type: 'number' },
+          rate: { ...num, description: 'Price per unit in rupees, only if spoken or printed' },
+        },
+        required: ['kind', 'name', 'qty', 'rate'],
+      },
+    },
+    stock: {
+      type: 'array',
+      description: 'Items arriving into stock (purchase / supplier bill)',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          qty: { type: 'number' },
+          buyPrice: num,
+          sellPrice: num,
+        },
+        required: ['name', 'qty', 'buyPrice', 'sellPrice'],
+      },
+    },
+    status: { type: ['string', 'null'], enum: [...JOB_STATUSES, null] },
+    paymentAmount: num,
+    paymentMode: { type: ['string', 'null'], enum: ['cash', 'upi', 'card', 'udhaar', null] },
+    expenseAmount: num,
+    expenseNote: str,
+    reminderMonths: num,
+    reminderKm: num,
+    uncertain: { type: 'array', items: { type: 'string' }, description: 'Field names you are not sure about' },
+    reply: { type: 'string', description: 'One short sentence confirming what you understood, in the user language' },
+  },
+  required: [
+    'intent', 'transcript', 'plate', 'vehicleType', 'make', 'model', 'customerName', 'customerPhone', 'km',
+    'complaints', 'items', 'stock', 'status', 'paymentAmount', 'paymentMode', 'expenseAmount', 'expenseNote',
+    'reminderMonths', 'reminderKm', 'uncertain', 'reply',
+  ],
+};
+
+export type AiContext = {
+  language: Language;
+  screen: string;
+  openJob?: {
+    number: number;
+    plate: string;
+    vehicle: string;
+    customer: string | null;
+    status: string;
+    items: string[];
+  } | null;
+  parts: { name: string; aliases: string[]; sellPrice: number }[];
+  recentCustomers: string[];
+};
+
+const LANG_NAME: Record<Language, string> = { hi: 'Hindi (Hinglish ok)', mr: 'Marathi', en: 'English' };
+
+function systemPrompt(ctx: AiContext, kind: 'voice' | 'photo') {
+  return `You are the assistant inside a garage management app used by Indian two-wheeler and car mechanics.
+You receive one ${kind === 'voice' ? 'voice clip' : 'photo'} and must turn it into ONE structured command.
+
+The mechanic may speak Hindi, Hinglish, Marathi or English, often mixed, in a noisy garage.
+Reply text ("reply") must be in ${LANG_NAME[ctx.language]}, short and friendly, max 15 words.
+
+INTENTS
+- new_job: a vehicle has come in. Fill plate, make/model, vehicleType, customer, km, complaints, any items said.
+- add_complaint: extra problems for the open job.
+- add_items: add parts or labour to the open job ("daal do", "jod do", "add karo", "laga diya").
+- set_status: job status change ("kaam shuru", "ready hai", "approve ho gaya", "gaadi de di" = closed).
+- make_estimate: wants to send the estimate to the customer.
+- make_bill: wants the bill ("bill banao"). Fill paymentAmount/paymentMode if said. "baaki udhaar" means rest is credit.
+- record_payment: customer paid old udhaar. Fill customerName, paymentAmount, paymentMode.
+- add_stock: parts arrived / supplier bill. Fill stock[].
+- add_expense: money spent (chai, rent, bijli, tools). Fill expenseAmount and expenseNote.
+- set_reminder: remind the customer for next service. Fill reminderMonths or reminderKm.
+- find_vehicle: wants to see a vehicle / its history. Fill plate.
+- ask_summary: asks about earnings, collection, udhaar ("aaj kitna kamaya", "kitna udhaar baaki hai").
+- unknown: cannot understand. Put a polite request to repeat in "reply".
+
+RULES
+- Spoken numbers: "saade teen sau" = 350, "dedh hazaar" = 1500, "dhai sau" = 250, "paune do sau" = 175, Marathi "sadetin" = 350, "teen hazaar paach sho" = 3500.
+- Plate: uppercase, no spaces, e.g. "em ech baara ae bee baara chautees" -> MH12AB1234. State codes like MH, KA, DL, GJ, UP.
+- Labour words: labour, majduri, mehnat, service charge, fitting, kaam ka. Everything else that is a physical item is a part.
+- NEVER invent a price. If a rate was not spoken or printed, set rate null (the app uses the stock price).
+- Use the garage's parts list below to correct names (e.g. "patti" -> "Brake Pad" if that alias exists).
+- Complaints: short English phrases, e.g. "Brake noise", "Engine oil change", "Self start not working".
+- Put field names you are unsure about in "uncertain" (e.g. ["plate", "items.0.rate"]).
+- All money in rupees as plain numbers.
+${kind === 'photo' ? `
+PHOTO RULES
+- Number plate photo -> intent find_vehicle (or new_job if nothing else is open), fill plate.
+- Odometer photo -> intent add_complaint with km filled, complaints empty.
+- Supplier bill / purchase invoice -> intent add_stock, fill stock[] with each line (name, qty, buyPrice = unit price).
+- Photo of a part or its box -> intent add_items with that part (rate null unless printed MRP; use MRP as rate).
+- Handwritten note / parchi -> read it and pick the best intent.` : ''}
+
+CURRENT SCREEN: ${ctx.screen}
+${ctx.openJob ? `OPEN JOB: #${ctx.openJob.number} ${ctx.openJob.plate} ${ctx.openJob.vehicle}, customer ${ctx.openJob.customer ?? 'unknown'}, status ${ctx.openJob.status}. Items so far: ${ctx.openJob.items.join(', ') || 'none'}.
+If the clip does not mention another vehicle, it is about this open job.` : 'NO JOB IS OPEN. Talking about a vehicle with complaints means new_job.'}
+
+GARAGE PARTS LIST (name | aliases | sell price):
+${ctx.parts.slice(0, 150).map((p) => `${p.name} | ${p.aliases.join(', ')} | ${p.sellPrice}`).join('\n') || '(empty)'}
+
+RECENT CUSTOMERS: ${ctx.recentCustomers.slice(0, 40).join(', ') || '(none)'}`;
+}
+
+export async function understand(
+  media: { data: Buffer; mimeType: string },
+  kind: 'voice' | 'photo',
+  ctx: AiContext,
+): Promise<AiResult> {
+  const res = await ai().models.generateContent({
+    model: env.geminiModel,
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType: media.mimeType, data: media.data.toString('base64') } },
+          { text: kind === 'voice' ? 'Understand this voice command.' : 'Understand this photo.' },
+        ],
+      },
+    ],
+    config: {
+      systemInstruction: systemPrompt(ctx, kind),
+      responseMimeType: 'application/json',
+      responseJsonSchema,
+      temperature: 0.1,
+    },
+  });
+  const text = res.text;
+  if (!text) throw new HttpError(502, 'AI returned nothing. Please try again.');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new HttpError(502, 'AI reply was not valid JSON');
+  }
+  const parsed = AiResult.safeParse(raw);
+  if (!parsed.success) {
+    throw new HttpError(502, 'AI reply did not match the expected format');
+  }
+  return parsed.data;
+}
