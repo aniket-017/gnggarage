@@ -1,9 +1,9 @@
 import { Stack } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { Linking, ScrollView, Text } from 'react-native';
 import type { Language } from '@gng/shared';
 import { Button, ErrorBanner, Field, SectionTitle, Segmented } from '@/components/ui';
-import { getApiUrl, api } from '@/lib/api';
+import { getApiUrl, getServerUrl, api } from '@/lib/api';
 import { languageNames } from '@/lib/i18n';
 import { errorText, useSession } from '@/lib/session';
 import { colors, space, type } from '@/lib/theme';
@@ -39,7 +39,10 @@ export default function Settings() {
       <Field label="Address" value={f.address} onChangeText={(v) => setF({ ...f, address: v })} />
       <Field label="GSTIN" value={f.gstin} onChangeText={(v) => setF({ ...f, gstin: v.toUpperCase() })} autoCapitalize="characters" />
       <Button title={msg === '✓' ? '✓ ' + t('save') : t('save')} icon="save" variant="accent" loading={busy} onPress={save} />
+      <Button title="Privacy policy" icon="shield-checkmark-outline" variant="ghost" onPress={() => Linking.openURL(`${getServerUrl()}/privacy/`)} />
+      <Button title="Terms of service" icon="document-text-outline" variant="ghost" onPress={() => Linking.openURL(`${getServerUrl()}/terms/`)} />
       <Button title={t('logout')} icon="log-out-outline" variant="danger" onPress={() => void signOut()} />
+      <Button title="Delete account" icon="trash-outline" variant="ghost" onPress={() => Linking.openURL(`${getServerUrl()}/delete-account/`)} />
       <Text style={{ color: colors.textFaint, fontSize: type.small, textAlign: 'center' }}>
         {user?.phone} · {getApiUrl()}
       </Text>

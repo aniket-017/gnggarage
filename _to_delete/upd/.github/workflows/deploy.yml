@@ -1,0 +1,95 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+  deploy:
+    name: Deploy API
+    needs: typecheck
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup SSH key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H 154.53.42.27 >> ~/.ssh/known_hosts
+
+      - name: Sync code to server
+        run: |
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes" \
+            --exclude '.git/' \
+            --exclude 'node_modules/' \
+            --exclude '.env' \
+            --exclude 'apps/api/.env' \
+            --exclude 'apps/mobile/' \
+            --exclude '.expo/' \
+            --exclude '_to_delete/' \
+            --exclude '*.log' \
+            ./ admin@154.53.42.27:/home/admin/gnggarage/
+
+      - name: Install deps, migrate, restart API
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: 154.53.42.27
+          username: admin
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd /home/admin/gnggarage
+
+            if [ ! -f apps/api/.env ]; then
+              echo "Missing apps/api/.env on the server. Create it before deploying."
+              exit 1
+            fi
+
+            npm ci
+            npm run db:push -w api
+
+            if command -v pm2 >/dev/null 2>&1; then
+              if pm2 describe gnggarage-api >/dev/null 2>&1; then
+                pm2 restart gnggarage-api --update-env
+              else
+                pm2 start npm --name gnggarage-api -- run start -w api
+              fi
+              pm2 save
+            else
+              echo "pm2 is not installed. Install with: npm i -g pm2"
+              exit 1
+            fi
+
+            curl -fsS "http://127.0.0.1:4000/api/health" || true

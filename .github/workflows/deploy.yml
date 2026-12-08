@@ -1,0 +1,112 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEPLOY_HOST: 154.53.42.27
+  DEPLOY_USER: admin
+  DEPLOY_PATH: /home/admin/gnggarage
+  APP_PORT: "7413"
+  APP_URL: https://gnggarage.jasdigitaltechnologies.com
+
+jobs:
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+  deploy:
+    name: Deploy API
+    needs: typecheck
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup SSH key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+
+      - name: Sync code to server
+        run: |
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes" \
+            --exclude '.git/' \
+            --exclude 'node_modules/' \
+            --exclude '.env' \
+            --exclude 'apps/api/.env' \
+            --exclude 'apps/mobile/' \
+            --exclude '.expo/' \
+            --exclude '_to_delete/' \
+            --exclude '*.log' \
+            ./ "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/"
+
+      - name: Install deps, migrate, restart with PM2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ env.DEPLOY_HOST }}
+          username: ${{ env.DEPLOY_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd /home/admin/gnggarage
+
+            if [ ! -f apps/api/.env ]; then
+              echo "Missing apps/api/.env on the server. Create it before deploying."
+              exit 1
+            fi
+
+            # Keep production on port 7413 (nginx proxies the domain here)
+            if grep -q '^PORT=' apps/api/.env; then
+              sed -i 's/^PORT=.*/PORT=7413/' apps/api/.env
+            else
+              echo 'PORT=7413' >> apps/api/.env
+            fi
+
+            npm ci
+            npm run db:push -w api
+
+            if ! command -v pm2 >/dev/null 2>&1; then
+              echo "pm2 is not installed. Install with: npm i -g pm2"
+              exit 1
+            fi
+
+            if pm2 describe gnggarage-api >/dev/null 2>&1; then
+              pm2 reload ecosystem.config.cjs --update-env
+            else
+              pm2 start ecosystem.config.cjs
+            fi
+            pm2 save
+
+            sleep 2
+            curl -fsS "http://127.0.0.1:7413/api/health"
+            echo
+            echo "Deployed. Public URL: https://gnggarage.jasdigitaltechnologies.com"

@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GNG Garage: speak the job card, send the bill on WhatsApp</title>
+  <meta name="description" content="A garage app for Indian mechanics. Speak in Hindi, Marathi or English, or snap a photo. Job cards, estimates, bills, udhaar and stock fill themselves.">
+  <meta name="theme-color" content="#0E1A2B">
+  <meta property="og:title" content="GNG Garage: Bolo. Job card ban gaya.">
+  <meta property="og:description" content="Speak or snap a photo. Job cards, bills, udhaar and stock fill themselves. Free for pilot garages.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/anek-latin-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/fonts/fonts.css">
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-head">
+    <div class="wrap">
+      <a class="plate plate--logo" href="/" aria-label="GNG Garage home">GNG <small>Garage</small></a>
+      <nav aria-label="Main">
+        <a href="#how">How it works</a>
+        <a href="#say">What you can say</a>
+        <a href="#faq">Questions</a>
+        <a class="btn btn--amber" href="#pilot">Join the pilot</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div>
+          <h1 id="hero-title">
+            <span>Bolo.</span>
+            <span>Job card ban gaya.</span>
+            <span class="dev" lang="hi">बोलो या फोटो लो, लिखने का काम ऐप करेगा।</span>
+          </h1>
+          <p class="lede">The garage app you talk to. Say the vehicle number and the problem, or snap a photo. GNG fills the job card, bill, udhaar and stock for you to check and save.</p>
+          <div class="actions">
+            <a class="btn btn--amber" href="#pilot">Join the free pilot</a>
+            <a class="btn btn--line" href="#how">See how it works</a>
+          </div>
+          <p class="langs">Understands
+            <span class="plate" lang="hi">हिंदी</span>
+            <span class="plate" lang="mr">मराठी</span>
+            <span class="plate">English</span>
+            and Hinglish, mixed in one sentence.
+          </p>
+        </div>
+
+        <div class="demo" aria-label="Example: a spoken command becomes a job card">
+          <p class="bubble">
+            <span class="mic" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="#0E1A2B" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            </span>
+            <span class="said">MH12 AB 1234 Activa, brake se awaaz aa rahi hai, oil change bhi. Brake shoe saade teen sau, labour do sau.</span>
+          </p>
+          <div class="jobcard">
+            <header data-step="1">
+              <span class="plate">MH 12 AB 1234</span>
+              <p>Job #128 &middot; New</p>
+            </header>
+            <p class="vehicle" data-step="2">Honda Activa 6G</p>
+            <ul>
+              <li class="issue" data-step="3"><span>Brake noise</span></li>
+              <li class="issue" data-step="4"><span>Engine oil change</span></li>
+              <li data-step="5"><span>Brake shoe</span><b>₹350</b></li>
+              <li class="unsure" data-step="6"><span>Engine oil (price from stock)</span><b>₹380</b></li>
+              <li data-step="7"><span>Labour</span><b>₹200</b></li>
+            </ul>
+            <footer data-step="8">
+              <strong>₹930</strong>
+              <span class="save save-btn">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
+                Save
+              </span>
+            </footer>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="compare-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="compare-title">The same job, without the parchi book</h2>
+          <p>Handwritten bills get added up wrong, udhaar gets forgotten, and the customer has nothing to keep. GNG adds it up and sends the bill on WhatsApp.</p>
+        </div>
+        <div class="compare">
+          <figure>
+            <div class="parchi" aria-label="A handwritten garage bill on yellow paper">
+              <p class="head"><span>MH12 AB 1234</span><span>8/12</span></p>
+              <p>brake shoe ........ 350</p>
+              <p>oil ........ <s>360</s> 380</p>
+              <p>labour ........ 200</p>
+              <p class="smudge">filter ?? ........ ___</p>
+              <p class="total">Total ........ <s>910</s> 930</p>
+              <p>500 mile, baaki 430 (likha?)</p>
+            </div>
+            <figcaption><strong>The parchi</strong>Totals done in the head, crossed out twice. Was the ₹430 udhaar written in the register?</figcaption>
+          </figure>
+          <figure>
+            <div class="wa" aria-label="The same bill as a WhatsApp message">
+              <p class="who">Sent to Sharma ji on WhatsApp</p>
+              <div class="msg">
+                <p><b>Shree Ganesh Auto Garage</b><br>MH12AB1234 (Honda Activa 6G) &middot; Job #128</p>
+                <p><b>Bill GNG-0412</b></p>
+                <p class="row"><span>Brake shoe</span><span>₹350</span></p>
+                <p class="row"><span>Engine oil</span><span>₹380</span></p>
+                <p class="row"><span>Labour</span><span>₹200</span></p>
+                <p class="row"><b>Total</b><b>₹930</b></p>
+                <p class="row"><span>Paid (UPI)</span><span>₹500</span></p>
+                <p class="row"><b>Baaki</b><b>₹430</b></p>
+                <p class="time">6:42 pm ✓✓</p>
+              </div>
+            </div>
+            <figcaption><strong>GNG</strong>Exact total, the ₹430 goes on Sharma ji's udhaar automatically, and he has the bill on his phone.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="how-title">How it works</h2>
+          <p>Three steps for every job. Typing is always there if you need it.</p>
+        </div>
+        <ol class="steps">
+          <li>
+            <h3>Speak or snap</h3>
+            <p>Hold the mic and talk the way you talk to your helper. Or take a photo of the number plate, the odometer or a supplier's bill.</p>
+          </li>
+          <li>
+            <h3>Check the card</h3>
+            <p>GNG shows what it understood. Anything it isn't sure about is marked in yellow. Fix it with a tap, then save.</p>
+          </li>
+          <li>
+            <h3>Send on WhatsApp</h3>
+            <p>Estimate before the work, bill after it. Payment, udhaar and stock update by themselves.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section say" id="say" aria-labelledby="say-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="say-title">What you can say</h2>
+          <p>Say it in your own words. These are just examples.</p>
+        </div>
+        <ul class="say-list">
+          <li><q>Pulsar MH14 CX 9087, Patil saheb ki, clutch hard hai</q><span>Opens a new job card with the customer and complaint</span></li>
+          <li><q>Patti badli, chaar sau assi</q><span>Adds a brake pad for ₹480 to the open job</span></li>
+          <li><q>Gaadi ready hai</q><span>Moves the job to ready</span></li>
+          <li><q>Estimate bhej do</q><span>Sends the estimate on WhatsApp for approval</span></li>
+          <li><q>Bill banao, paanch sau UPI se, baaki udhaar</q><span>Makes the bill, records ₹500 by UPI, puts the rest on udhaar</span></li>
+          <li><q>Sharma ji ne teen sau diye</q><span>Reduces Sharma ji's udhaar by ₹300</span></li>
+          <li><q>Engine oil ke dus dabbe aaye, teen sau tees ka ek</q><span>Adds 10 engine oil to stock at ₹330</span></li>
+          <li><q>Aaj kitna kamaya?</q><span>Shows and speaks today's collection and udhaar</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="features-title">Everything a small garage runs on</h2>
+          <p>Built for one-to-five person garages, two-wheelers and cars.</p>
+        </div>
+        <dl class="features">
+          <div>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>
+            <dt>Digital job cards</dt>
+            <dd>Vehicle, complaints, photos, parts and labour, with a status from arrival to delivery.</dd>
+          </div>
+          <div>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1.5-4A8 8 0 1 1 8 18.5z"/><path d="M9 10h6M9 13h4"/></svg>
+            <dt>Estimates and bills on WhatsApp</dt>
+            <dd>GST or simple bills, sent from your own WhatsApp. The customer approves the estimate before work starts.</dd>
+          </div>
+          <div>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 8h6M9 11h6M13 11c0 2.5-2 3.5-4 3.5l5 3.5"/></svg>
+            <dt>Udhaar that doesn't get lost</dt>
+            <dd>Every unpaid amount goes to the customer's account. One tap sends a polite reminder.</dd>
+          </div>
+          <div>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg>
+            <dt>Stock that counts itself</dt>
+            <dd>Parts go down with every bill. Photo a supplier's bill to add stock. Low stock shows first.</dd>
+          </div>
+          <div>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+            <dt>Daily hisaab</dt>
+            <dd>Today's collection, bills, expenses and new udhaar, without counting cash at night.</dd>
+          </div>
+          <div>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.5 20a2 2 0 0 0 3 0"/></svg>
+            <dt>Service reminders</dt>
+            <dd>"Teen mahine baad yaad dilana" sets the next service date for that vehicle.</dd>
+          </div>
+          <div>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h9M8.5 3v2M6 5c0 4 3 7 6 8M11 5c0 4-3 8-7 10"/><path d="M13 21l4-9 4 9M14.5 18h5"/></svg>
+            <dt>Hindi, Marathi and English</dt>
+            <dd>Screens in your language. Voice understands all three, even mixed.</dd>
+          </div>
+          <div>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+            <dt>Made for budget phones</dt>
+            <dd>Big buttons, large text readable in sunlight, light on data. Android and iPhone.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section pilot" id="pilot" aria-labelledby="pilot-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="pilot-title">Try it free in your garage</h2>
+          <p>We are starting with a small group of garages. We set it up with you, add your common parts and prices, and change the app based on what you tell us.</p>
+          <ul>
+            <li>Free during the pilot</li>
+            <li>We help you set it up on your phone</li>
+            <li>Leave any time; your data is deleted on request</li>
+          </ul>
+        </div>
+        <form class="form form--card" data-form="pilot" novalidate>
+          <div class="fields">
+            <div class="form two">
+              <label>Your name <input name="name" autocomplete="name" required></label>
+              <label>Mobile number <input name="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="98765 43210" required></label>
+            </div>
+            <div class="form two" style="margin-top:1rem">
+              <label>Garage name <input name="garageName" autocomplete="organization"></label>
+              <label>City <input name="city" autocomplete="address-level2"></label>
+            </div>
+            <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>
+            <p class="note" style="margin-top:1rem">We use these details only to contact you about the pilot. See our <a href="/privacy/">privacy policy</a>.</p>
+            <button class="btn btn--navy" type="submit" style="margin-top:1rem;width:100%">Join the pilot</button>
+          </div>
+          <p class="status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="section" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="faq-title">Questions garages ask</h2>
+        </div>
+        <div class="faq">
+          <details>
+            <summary>How much does it cost?</summary>
+            <p>Nothing during the pilot. We will announce prices before the pilot ends, and pilot garages will hear first.</p>
+          </details>
+          <details>
+            <summary>What if the app understands me wrong?</summary>
+            <p>Nothing is saved until you check it. The app shows what it understood, marks anything it is unsure about in yellow, and you can change any field before you tap Save. Bills can be edited until they are sent.</p>
+          </details>
+          <details>
+            <summary>Does it work without internet?</summary>
+            <p>Right now the app needs mobile data or Wi-Fi. Working offline and syncing later is on our list for the next version.</p>
+          </details>
+          <details>
+            <summary>Who can see my customers and earnings?</summary>
+            <p>Only people who log in to your garage's account. Each garage's data is kept separate, and we never sell it. Read the <a href="/privacy/">privacy policy</a> for details.</p>
+          </details>
+          <details>
+            <summary>Do my customers need the app?</summary>
+            <p>No. They get estimates, bills and reminders on WhatsApp.</p>
+          </details>
+          <details>
+            <summary>Can I stop using it and take my data away?</summary>
+            <p>Yes. Ask us any time for a copy of your records, or <a href="/delete-account/">request account deletion</a>.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <div>
+        <a class="plate plate--logo" href="/">GNG <small>Garage</small></a>
+        <p style="margin-top:1rem;max-width:34ch">The garage app you talk to. Made in India for Indian mechanics.</p>
+      </div>
+      <nav aria-label="Footer">
+        <a href="/#how">How it works</a>
+        <a href="/contact/">Contact</a>
+        <a href="/#pilot">Join the pilot</a>
+        <a href="/privacy/">Privacy policy</a>
+        <a href="/#faq">Questions</a>
+        <a href="/terms/">Terms of service</a>
+        <span></span>
+        <a href="/delete-account/">Delete your account</a>
+      </nav>
+      <p class="fine">© <span data-year>2026</span> <span data-site="legalName">GNG Garage</span>. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <script src="/assets/site.js" defer></script>
+</body>
+</html>

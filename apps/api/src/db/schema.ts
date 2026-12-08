@@ -196,3 +196,16 @@ export const aiCommands = pgTable('ai_commands', {
   confirmed: boolean('confirmed').notNull().default(false),
   latencyMs: integer('latency_ms'),
 });
+
+/** Website form submissions: pilot sign-ups, contact messages, deletion requests. */
+export const leads = pgTable('leads', {
+  ...base,
+  kind: text('kind').notNull(), // pilot | contact | deletion
+  name: text('name'),
+  phone: text('phone'),
+  garageName: text('garage_name'),
+  city: text('city'),
+  message: text('message'),
+  ip: text('ip'),
+  handled: boolean('handled').notNull().default(false),
+});

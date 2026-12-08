@@ -5,11 +5,14 @@ Voice and photo first garage app for Indian mechanics. The mechanic speaks (Hind
 ```
 apps/
   mobile/    Expo (React Native) app: Android + iOS
-  api/       Node + Fastify + PostgreSQL + Gemini
+  api/       Node + Fastify + PostgreSQL + Gemini; also serves the website
+frontend/    Website: landing page, privacy, terms, delete account, contact (plain HTML/CSS/JS)
 packages/
   shared/    Types and schemas used by both (job statuses, AI command format)
 docs/        Voice test script for the week-2 spike
 ```
+
+One server does both jobs: the website is at `/` and the app's API is under `/api`.
 
 ## What works today (milestone 1)
 
@@ -71,7 +74,9 @@ The seed creates a demo garage. Log in with **9876543210**.
 npm run api
 ```
 
-Check http://localhost:4000/health shows `{"ok":true}`. If Windows Firewall asks, allow Node on private networks, so the phone can reach it.
+Open http://localhost:7413 for the website. Check http://localhost:7413/api/health shows `{"ok":true}`. If Windows Firewall asks, allow Node on private networks, so the phone can reach it.
+
+Production: https://gnggarage.jasdigitaltechnologies.com (API under `/api`, PM2 process `gnggarage-api` on port `7413`).
 
 ### 6. Start the app (second window)
 
@@ -79,10 +84,33 @@ Check http://localhost:4000/health shows `{"ok":true}`. If Windows Firewall asks
 npm run mobile
 ```
 
-Scan the QR code with Expo Go. **Phone and laptop must be on the same Wi-Fi.** The app finds the API automatically at `http://<your laptop IP>:4000`.
-To point at a deployed server instead, create `apps/mobile/.env` with `EXPO_PUBLIC_API_URL=https://your-server`.
+Scan the QR code with Expo Go. **Phone and laptop must be on the same Wi-Fi.** The app finds the API automatically at `http://<your laptop IP>:7413`.
+To point at production, create `apps/mobile/.env` with `EXPO_PUBLIC_API_URL=https://gnggarage.jasdigitaltechnologies.com` (the server address only; the app adds `/api` itself).
 
 Press `w` in the Expo window to open the app in a browser (mic and camera need the phone).
+
+## Website (`frontend/`)
+
+Plain HTML, CSS and JavaScript, no build step. The API serves it as static files, so it deploys with the API.
+
+| Page | Path |
+| --- | --- |
+| Landing page with pilot sign-up | `/` |
+| Privacy policy | `/privacy/` |
+| Terms of service | `/terms/` |
+| Delete your account (needed for Play Store) | `/delete-account/` |
+| Contact | `/contact/` |
+| Not found | `404.html` |
+
+**Fill in your details before going live.** In `apps/api/.env` set `SITE_LEGAL_NAME`, `SITE_EMAIL`, `SITE_PHONE`, `SITE_ADDRESS`, `SITE_GRIEVANCE_OFFICER` and `SITE_JURISDICTION`. The pages read them from `/api/public/site`, so there is one place to change them. Until they are set, pages fall back to pointing people at the contact form. Have a lawyer review the privacy policy and terms before launch.
+
+**Form submissions** (pilot sign-ups, contact messages, deletion requests) are saved in the `leads` table:
+
+```sql
+SELECT created_at, kind, name, phone, garage_name, city, message FROM leads WHERE handled = false ORDER BY created_at DESC;
+```
+
+The app's Settings screen links to the privacy policy, terms and delete-account pages. Fonts (Anek and Kalam, SIL Open Font License) are self-hosted in `frontend/assets/fonts`.
 
 ## Useful commands
 
@@ -96,10 +124,10 @@ Press `w` in the Expo window to open the app in a browser (mic and camera need t
 
 ## How a voice command flows
 
-1. Phone records (m4a) or takes a photo → `POST /ai/understand?kind=voice|photo&jobId=…`
+1. Phone records (m4a) or takes a photo → `POST /api/ai/understand?kind=voice|photo&jobId=…`
 2. API sends it to Gemini with context: the open job, the garage's parts list and aliases, recent customers. Gemini returns one structured command (`AiResult` in `packages/shared`).
 3. App shows the confirm card. Nothing is saved yet.
-4. Mechanic taps ✓ → `POST /ai/apply` saves everything in one database transaction.
+4. Mechanic taps ✓ → `POST /api/ai/apply` saves everything in one database transaction.
 5. Every command and the mechanic's corrections are kept in `ai_commands`, to measure and improve accuracy.
 
 ## Known limits (next milestones)

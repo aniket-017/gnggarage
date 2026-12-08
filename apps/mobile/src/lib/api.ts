@@ -36,16 +36,21 @@ function resolveBaseUrl(): string {
     Constants.expoGoConfig?.debuggerHost ??
     (Constants as { manifest?: { debuggerHost?: string } }).manifest?.debuggerHost;
   const host = hostUri?.split(':')[0];
-  if (host && isLanHost(host)) return `http://${host}:4000`;
-  return Platform.OS === 'android' ? 'http://10.0.2.2:4000' : 'http://localhost:4000';
+  if (host && isLanHost(host)) return `http://${host}:7413`;
+  return Platform.OS === 'android' ? 'http://10.0.2.2:7413' : 'http://localhost:7413';
 }
 
-/** Resolved on each access so a Metro reconnect picks up a new laptop IP. */
-export function getApiUrl(): string {
+/** Server address (website at /, API at /api). Resolved on each access so a Metro reconnect picks up a new laptop IP. */
+export function getServerUrl(): string {
   return resolveBaseUrl();
 }
 
-export const API_URL = resolveBaseUrl();
+/** The API lives under /api on the server; the website is served at /. */
+export function getApiUrl(): string {
+  return `${resolveBaseUrl()}/api`;
+}
+
+export const API_URL = getApiUrl();
 
 let token: string | null = null;
 let onUnauthorized: (() => void) | null = null;
@@ -71,7 +76,7 @@ async function requestOnce<T>(method: string, path: string, body?: unknown, isFo
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   const base = resolveBaseUrl();
-  const url = base + path;
+  const url = `${base}/api${path}`;
   const isAi = path.startsWith('/ai/');
   const started = Date.now();
   if (isAi) console.log('[GNG AI] fetch start', { method, url, isForm, hasToken: !!token });

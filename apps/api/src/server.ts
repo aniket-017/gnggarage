@@ -2,12 +2,21 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
 import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ZodError } from 'zod';
 import { env } from './env.js';
 import { HttpError } from './services.js';
 import { authRoutes } from './routes/auth.js';
 import { garageRoutes } from './routes/garage.js';
 import { aiRoutes } from './routes/ai.js';
+import { publicRoutes } from './routes/public.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+/** The website lives in /frontend at the repo root; the API serves it as static files. */
+const WEB_DIR = env.webDir ? path.resolve(env.webDir) : path.resolve(here, '../../../frontend');
 
 declare module '@fastify/jwt' {
   interface FastifyJWT {
@@ -48,10 +57,37 @@ export async function buildServer() {
     return reply.code(500).send({ error: 'Something went wrong. Please try again.' });
   });
 
-  app.get('/health', async () => ({ ok: true }));
-  await app.register(authRoutes);
-  await app.register(garageRoutes);
-  await app.register(aiRoutes);
+  // Everything the app and the website call lives under /api.
+  await app.register(
+    async (api) => {
+      api.get('/health', async () => ({ ok: true }));
+      await api.register(publicRoutes);
+      await api.register(authRoutes);
+      await api.register(garageRoutes);
+      await api.register(aiRoutes);
+    },
+    { prefix: '/api' },
+  );
+
+  // Website: /, /privacy/, /terms/, /delete-account/, /contact/ ...
+  if (existsSync(WEB_DIR)) {
+    await app.register(fastifyStatic, {
+      root: WEB_DIR,
+      index: ['index.html'],
+      redirect: true,
+      cacheControl: true,
+      maxAge: '1h',
+    });
+  } else {
+    app.log.warn(`Website folder not found at ${WEB_DIR}; only the API is served.`);
+  }
+
+  app.setNotFoundHandler((req, reply) => {
+    if (req.url.startsWith('/api/') || req.method !== 'GET' || !existsSync(WEB_DIR)) {
+      return reply.code(404).send({ error: 'Not found' });
+    }
+    return reply.code(404).type('text/html').sendFile('404.html');
+  });
   return app;
 }
 

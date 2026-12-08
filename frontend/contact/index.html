@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contact us | GNG Garage</title>
+  <meta name="description" content="Contact the GNG Garage team.">
+  <meta name="theme-color" content="#0E1A2B">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/anek-latin-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/fonts/fonts.css">
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="plate plate--logo" href="/" aria-label="GNG Garage home">GNG <small>Garage</small></a>
+      <nav aria-label="Main">
+        <a href="/#how">How it works</a>
+        <a href="/contact/">Contact</a>
+        <a class="btn btn--amber" href="/#pilot">Join the pilot</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="doc-hero">
+      <div class="wrap">
+        <h1>Contact us</h1>
+        <p>Talk to the people building GNG Garage.</p>
+      </div>
+    </section>
+    <div class="doc">
+      <div class="wrap" style="grid-template-columns:minmax(0,46rem)">
+        <article>
+
+          <h2 id="write">Send us a message</h2>
+          <p>Questions about the app, the pilot, or your data? We reply within two working days.</p>
+          <form class="form" data-form="contact" novalidate style="margin-top:1.5rem">
+            <div class="fields form">
+              <div class="form two">
+                <label>Your name <input name="name" autocomplete="name" required></label>
+                <label>Mobile number <input name="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="98765 43210" required></label>
+              </div>
+              <label>Garage name (if you have one) <input name="garageName" autocomplete="organization"></label>
+              <label>Message <textarea name="message" required></textarea></label>
+              <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>
+              <button class="btn btn--navy" type="submit">Send message</button>
+            </div>
+            <p class="status" role="status" aria-live="polite"></p>
+          </form>
+
+          <h2 id="other">Other ways to reach us</h2>
+          <ul>
+            <li data-site-show="email">Email: <a data-site-mail href="#"><span data-site="email"></span></a></li>
+            <li data-site-show="phone">Phone or WhatsApp: <span data-site="phone"></span></li>
+            <li data-site-show="address">Address: <span data-site="address"></span></li>
+            <li>To delete your account, use the <a href="/delete-account/">account deletion form</a>.</li>
+          </ul>
+
+        </article>
+      </div>
+    </div>
+  </main>
+  <footer class="site-foot">
+    <div class="wrap">
+      <div>
+        <a class="plate plate--logo" href="/">GNG <small>Garage</small></a>
+        <p style="margin-top:1rem;max-width:34ch">The garage app you talk to. Made in India for Indian mechanics.</p>
+      </div>
+      <nav aria-label="Footer">
+        <a href="/#how">How it works</a>
+        <a href="/contact/">Contact</a>
+        <a href="/#pilot">Join the pilot</a>
+        <a href="/privacy/">Privacy policy</a>
+        <a href="/#faq">Questions</a>
+        <a href="/terms/">Terms of service</a>
+        <span></span>
+        <a href="/delete-account/">Delete your account</a>
+      </nav>
+      <p class="fine">© <span data-year>2026</span> <span data-site="legalName">GNG Garage</span>. All rights reserved.</p>
+    </div>
+  </footer>
+  <script src="/assets/site.js" defer></script>
+</body>
+</html>
