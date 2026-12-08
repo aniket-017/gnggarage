@@ -75,6 +75,7 @@ jobs:
           username: ${{ env.DEPLOY_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script_stop: true
+          command_timeout: 15m
           script: |
             set -euo pipefail
             cd /home/admin/gnggarage
@@ -104,15 +105,28 @@ jobs:
               echo 'PORT=7413' >> apps/api/.env
             fi
 
-            node -v
+            echo "==> Node $(node -v)"
             npm ci
-            npm run db:push -w api
+
+            # drizzle-kit can exit 1 under SSH/non-TTY even after "No changes detected"
+            echo "==> db:push"
+            set +e
+            push_out=$(npm run db:push -w api 2>&1)
+            push_ec=$?
+            set -e
+            printf '%s\n' "$push_out"
+            if [ "$push_ec" -ne 0 ] && ! printf '%s\n' "$push_out" | grep -qE 'No changes detected|Changes applied'; then
+              echo "db:push failed with exit $push_ec"
+              exit "$push_ec"
+            fi
+            echo "==> db:push OK"
 
             if ! command -v pm2 >/dev/null 2>&1; then
               echo "pm2 is not installed. Install with: npm i -g pm2"
               exit 1
             fi
 
+            echo "==> Restarting PM2"
             if pm2 describe gnggarage-api >/dev/null 2>&1; then
               pm2 reload ecosystem.config.cjs --update-env
             else
@@ -121,6 +135,7 @@ jobs:
             pm2 save
 
             sleep 2
+            echo "==> Health check"
             curl -fsS "http://127.0.0.1:7413/api/health"
             echo
             echo "Deployed. Public URL: https://gnggarage.jasdigitaltechnologies.com"
