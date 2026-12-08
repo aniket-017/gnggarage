@@ -38,13 +38,16 @@ cd "D:\1 Aug 2026\gnggarage"
 npm install
 ```
 
-### 2. Database
+### 2. Database (Neon)
 
-Start your portable Postgres, then create the database:
+This app uses Lakebase Postgres on Neon. From the repo root (after `neon login`):
 
 ```bat
-psql -U postgres -c "CREATE DATABASE gnggarage;"
+neon init -y --org-id <org> --project-id <project> --branch production --services postgres
+neon deploy
 ```
+
+That writes pooled `DATABASE_URL` and direct `DATABASE_URL_UNPOOLED` into `.env.local` (gitignored). The API loads them automatically.
 
 ### 3. API settings
 
@@ -54,10 +57,10 @@ copy apps\api\.env.example apps\api\.env
 
 Open `apps\api\.env` and set:
 
-- `DATABASE_URL`: your Postgres user and password, e.g. `postgres://postgres:YOURPASSWORD@localhost:5432/gnggarage`
 - `JWT_SECRET`: any long random text
 - `GEMINI_API_KEY`: from https://aistudio.google.com/apikey (voice and photo need this; everything else works without it)
 - `GEMINI_MODEL`: leave as is, or change to another Gemini Flash model
+- `PORT`: `7413` by default
 
 ### 4. Create tables and demo data
 

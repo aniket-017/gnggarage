@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './loadEnv.js';
 
 function required(name: string, fallback?: string): string {
   const v = process.env[name] ?? fallback;
@@ -7,7 +7,10 @@ function required(name: string, fallback?: string): string {
 }
 
 export const env = {
-  databaseUrl: required('DATABASE_URL', 'postgres://postgres:postgres@localhost:5432/gnggarage'),
+  /** Pooled Neon URL for app traffic (hostname includes -pooler). */
+  databaseUrl: required('DATABASE_URL'),
+  /** Direct Neon URL for migrations / session features. */
+  databaseUrlUnpooled: process.env.DATABASE_URL_UNPOOLED || '',
   jwtSecret: required('JWT_SECRET', 'dev-only-secret-change-me'),
   geminiApiKey: process.env.GEMINI_API_KEY ?? '',
   geminiModel: process.env.GEMINI_MODEL ?? 'gemini-3.5-flash',
