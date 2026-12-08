@@ -53,7 +53,7 @@ export default function Stock() {
       <Header title={t('stock')} subtitle={lowCount ? `${lowCount} ${t('lowStock')}` : undefined}>
         <Button title={t('addStockPhoto')} icon="camera" variant="accent" onPress={takePhoto} />
       </Header>
-      {list.error ? <View style={{ padding: space.lg }}><ErrorBanner text={list.error} onRetry={list.reload} /></View> : null}
+      {list.error && list.data == null ? <View style={{ padding: space.lg }}><ErrorBanner text={list.error} onRetry={list.reload} /></View> : null}
       {list.loading ? <Loading /> : null}
       <FlatList
         data={list.data ?? []}

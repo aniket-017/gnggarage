@@ -59,7 +59,7 @@ export default function MoneyTab() {
           </View>
         </Header>
         <View style={{ padding: space.lg }}>
-          {summary.error ? <ErrorBanner text={summary.error} onRetry={summary.reload} /> : null}
+          {summary.error && summary.data == null ? <ErrorBanner text={summary.error} onRetry={summary.reload} /> : null}
           <View style={styles.grid}>
             {tiles.map((x) => (
               <Card key={x.label} style={styles.tile}>

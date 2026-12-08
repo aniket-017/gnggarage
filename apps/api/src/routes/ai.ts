@@ -19,6 +19,7 @@ export async function aiRoutes(app: FastifyInstance) {
    * Query: kind=voice|photo, jobId (optional), screen (optional)
    */
   app.post('/ai/understand', async (req) => {
+    const started = Date.now();
     const q = z
       .object({
         kind: z.enum(['voice', 'photo']),
@@ -26,19 +27,61 @@ export async function aiRoutes(app: FastifyInstance) {
         screen: z.string().max(40).default('home'),
       })
       .parse(req.query);
+    req.log.info(
+      { kind: q.kind, screen: q.screen, jobId: q.jobId ?? null, garageId: req.user.garageId },
+      '[ai] understand request received',
+    );
+
     const file = await req.file();
-    if (!file) throw new HttpError(400, 'No recording or photo received');
-    let mimeType = file.mimetype;
+    if (!file) {
+      req.log.warn('[ai] no multipart file in request');
+      throw new HttpError(400, 'No recording or photo received');
+    }
+    const rawMime = file.mimetype;
+    let mimeType = rawMime;
     // Android records .m4a; some clients send octet-stream.
     if (q.kind === 'voice' && !AUDIO.test(mimeType)) mimeType = 'audio/mp4';
     if (q.kind === 'photo' && !IMAGE.test(mimeType)) mimeType = 'image/jpeg';
     const data = await file.toBuffer();
-    if (data.length < 500) throw new HttpError(400, 'Recording is too short. Hold the button and speak.');
+    req.log.info(
+      {
+        filename: file.filename,
+        rawMime,
+        mimeType,
+        bytes: data.length,
+        fieldname: file.fieldname,
+      },
+      '[ai] file buffered',
+    );
+    if (data.length < 500) {
+      req.log.warn({ bytes: data.length }, '[ai] file too small');
+      throw new HttpError(400, 'Recording is too short. Hold the button and speak.');
+    }
 
     const { garageId, userId } = req.user;
     const ctx = await buildContext(garageId, q.screen, q.jobId);
-    const started = Date.now();
-    const result = await understand({ data, mimeType }, q.kind, ctx);
+    req.log.info(
+      {
+        language: ctx.language,
+        parts: ctx.parts.length,
+        openJob: ctx.openJob?.number ?? null,
+        hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
+      },
+      '[ai] context ready, calling Gemini',
+    );
+
+    let result;
+    try {
+      result = await understand({ data, mimeType }, q.kind, ctx);
+    } catch (err) {
+      req.log.error(
+        { err, ms: Date.now() - started, kind: q.kind, bytes: data.length },
+        '[ai] understand failed',
+      );
+      throw err;
+    }
+
+    const latencyMs = Date.now() - started;
     const [cmd] = await db
       .insert(s.aiCommands)
       .values({
@@ -49,9 +92,23 @@ export async function aiRoutes(app: FastifyInstance) {
         transcript: result.transcript,
         intent: result.intent,
         resultJson: result,
-        latencyMs: Date.now() - started,
+        latencyMs,
       })
       .returning({ id: s.aiCommands.id });
+
+    req.log.info(
+      {
+        commandId: cmd.id,
+        intent: result.intent,
+        transcript: result.transcript?.slice(0, 120) ?? null,
+        reply: result.reply?.slice(0, 120) ?? null,
+        plate: result.plate,
+        items: result.items?.length ?? 0,
+        complaints: result.complaints?.length ?? 0,
+        latencyMs,
+      },
+      '[ai] understand ok',
+    );
     return { commandId: cmd.id, result };
   });
 
@@ -59,14 +116,29 @@ export async function aiRoutes(app: FastifyInstance) {
   app.post('/ai/apply', async (req) => {
     const body = ApplyInput.extend({ commandId: z.string().uuid().optional() }).parse(req.body);
     const { garageId } = req.user;
-    const res = await applyCommand(garageId, body.result, body.jobId ?? null);
-    if (body.commandId) {
-      await db
-        .update(s.aiCommands)
-        .set({ confirmed: true, confirmedJson: body.result, updatedAt: new Date() })
-        .where(and(eq(s.aiCommands.id, body.commandId), eq(s.aiCommands.garageId, garageId)));
+    req.log.info(
+      {
+        commandId: body.commandId ?? null,
+        intent: body.result.intent,
+        jobId: body.jobId ?? null,
+        garageId,
+      },
+      '[ai] apply request',
+    );
+    try {
+      const res = await applyCommand(garageId, body.result, body.jobId ?? null);
+      if (body.commandId) {
+        await db
+          .update(s.aiCommands)
+          .set({ confirmed: true, confirmedJson: body.result, updatedAt: new Date() })
+          .where(and(eq(s.aiCommands.id, body.commandId), eq(s.aiCommands.garageId, garageId)));
+      }
+      req.log.info({ intent: body.result.intent, jobId: res.jobId ?? null, message: res.message }, '[ai] apply ok');
+      return res;
+    } catch (err) {
+      req.log.error({ err, intent: body.result.intent }, '[ai] apply failed');
+      throw err;
     }
-    return res;
   });
 }
 

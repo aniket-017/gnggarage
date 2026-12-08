@@ -35,8 +35,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [garage, setGarage] = useState<Garage | null>(null);
   const [lang, setLangState] = useState<Language>('hi');
   const [dataVersion, setDataVersion] = useState(0);
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const [screen, setScreen] = useState('home');
+  const [activeJobId, setActiveJobIdState] = useState<string | null>(null);
+  const [screen, setScreenState] = useState('home');
+  const setActiveJobId = useCallback((id: string | null) => {
+    setActiveJobIdState((prev) => (prev === id ? prev : id));
+  }, []);
+  const setScreen = useCallback((s: string) => {
+    setScreenState((prev) => (prev === s ? prev : s));
+  }, []);
 
   const signOut = useCallback(async () => {
     await storage.del(TOKEN_KEY);
@@ -88,6 +94,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const t = useCallback(
+    (key: TKey) => dictionaries[lang][key] ?? dictionaries.en[key],
+    [lang],
+  );
+  const refresh = useCallback(() => setDataVersion((v) => v + 1), []);
+
   const value = useMemo<Session>(
     () => ({
       ready,
@@ -95,18 +107,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       user,
       garage,
       lang,
-      t: (key) => dictionaries[lang][key] ?? dictionaries.en[key],
+      t,
       signIn,
       signOut,
       setLang,
       dataVersion,
-      refresh: () => setDataVersion((v) => v + 1),
+      refresh,
       activeJobId,
       setActiveJobId,
       screen,
       setScreen,
     }),
-    [ready, user, garage, lang, signIn, signOut, setLang, dataVersion, activeJobId, screen],
+    [ready, user, garage, lang, t, signIn, signOut, setLang, dataVersion, refresh, activeJobId, setActiveJobId, screen, setScreen],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

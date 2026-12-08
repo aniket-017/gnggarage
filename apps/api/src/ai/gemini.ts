@@ -143,35 +143,76 @@ export async function understand(
   kind: 'voice' | 'photo',
   ctx: AiContext,
 ): Promise<AiResult> {
-  const res = await ai().models.generateContent({
-    model: env.geminiModel,
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          { inlineData: { mimeType: media.mimeType, data: media.data.toString('base64') } },
-          { text: kind === 'voice' ? 'Understand this voice command.' : 'Understand this photo.' },
-        ],
-      },
-    ],
-    config: {
-      systemInstruction: systemPrompt(ctx, kind),
-      responseMimeType: 'application/json',
-      responseJsonSchema,
-      temperature: 0.1,
-    },
+  const model = env.geminiModel;
+  const started = Date.now();
+  console.info('[ai/gemini] generateContent start', {
+    kind,
+    model,
+    mimeType: media.mimeType,
+    bytes: media.data.length,
+    screen: ctx.screen,
+    language: ctx.language,
+    hasKey: Boolean(env.geminiApiKey),
   });
+
+  let res;
+  try {
+    res = await ai().models.generateContent({
+      model,
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { inlineData: { mimeType: media.mimeType, data: media.data.toString('base64') } },
+            { text: kind === 'voice' ? 'Understand this voice command.' : 'Understand this photo.' },
+          ],
+        },
+      ],
+      config: {
+        systemInstruction: systemPrompt(ctx, kind),
+        responseMimeType: 'application/json',
+        responseJsonSchema,
+        temperature: 0.1,
+      },
+    });
+  } catch (err) {
+    console.error('[ai/gemini] generateContent threw', {
+      kind,
+      model,
+      ms: Date.now() - started,
+      message: err instanceof Error ? err.message : String(err),
+      name: err instanceof Error ? err.name : undefined,
+    });
+    throw err;
+  }
+
   const text = res.text;
+  console.info('[ai/gemini] generateContent raw', {
+    kind,
+    ms: Date.now() - started,
+    textLen: text?.length ?? 0,
+    preview: text?.slice(0, 200) ?? null,
+  });
   if (!text) throw new HttpError(502, 'AI returned nothing. Please try again.');
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
+    console.error('[ai/gemini] invalid JSON from model', { preview: text.slice(0, 300) });
     throw new HttpError(502, 'AI reply was not valid JSON');
   }
   const parsed = AiResult.safeParse(raw);
   if (!parsed.success) {
+    console.error('[ai/gemini] schema mismatch', {
+      issues: parsed.error.issues.slice(0, 5),
+      raw,
+    });
     throw new HttpError(502, 'AI reply did not match the expected format');
   }
+  console.info('[ai/gemini] parsed ok', {
+    intent: parsed.data.intent,
+    transcript: parsed.data.transcript?.slice(0, 80) ?? null,
+    ms: Date.now() - started,
+  });
   return parsed.data;
 }

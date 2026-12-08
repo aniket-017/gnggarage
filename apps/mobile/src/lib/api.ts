@@ -1,4 +1,6 @@
 import Constants from 'expo-constants';
+import { File } from 'expo-file-system';
+import { fetch as expoFetch } from 'expo/fetch';
 import { Platform } from 'react-native';
 import type {
   AiResult,
@@ -14,17 +16,33 @@ import type {
 
 /**
  * Where the API lives.
- * 1. EXPO_PUBLIC_API_URL if set (use this for a deployed server).
- * 2. Otherwise the same computer that runs `expo start`, port 4000.
- *    This works when the phone and laptop are on the same Wi-Fi.
+ * Prefer the same LAN host the phone already used to reach Metro — that
+ * stays correct when the laptop IP changes. EXPO_PUBLIC_API_URL overrides
+ * (deployed server).
  */
+function isLanHost(host: string): boolean {
+  if (!host || host === 'localhost' || host === '127.0.0.1') return false;
+  // Tunnel hosts (*.expo.app / *.exp.direct) are not where the API runs.
+  if (host.includes('expo.app') || host.includes('exp.direct')) return false;
+  return true;
+}
+
 function resolveBaseUrl(): string {
-  const fromEnv = process.env.EXPO_PUBLIC_API_URL;
-  if (fromEnv) return fromEnv.replace(/\/$/, '');
-  const hostUri = Constants.expoConfig?.hostUri; // e.g. "192.168.1.5:8081"
+  const fromEnv = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
+  if (fromEnv) return fromEnv;
+  // Metro host the phone is connected to right now (e.g. "192.168.1.36:8081").
+  const hostUri =
+    Constants.expoConfig?.hostUri ??
+    Constants.expoGoConfig?.debuggerHost ??
+    (Constants as { manifest?: { debuggerHost?: string } }).manifest?.debuggerHost;
   const host = hostUri?.split(':')[0];
-  if (host) return `http://${host}:4000`;
+  if (host && isLanHost(host)) return `http://${host}:4000`;
   return Platform.OS === 'android' ? 'http://10.0.2.2:4000' : 'http://localhost:4000';
+}
+
+/** Resolved on each access so a Metro reconnect picks up a new laptop IP. */
+export function getApiUrl(): string {
+  return resolveBaseUrl();
 }
 
 export const API_URL = resolveBaseUrl();
@@ -48,27 +66,66 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown, isForm = false): Promise<T> {
-  const headers: Record<string, string> = {};
+async function requestOnce<T>(method: string, path: string, body?: unknown, isForm = false): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
+  const base = resolveBaseUrl();
+  const url = base + path;
+  const isAi = path.startsWith('/ai/');
+  const started = Date.now();
+  if (isAi) console.log('[GNG AI] fetch start', { method, url, isForm, hasToken: !!token });
+  // expo/fetch is required for FormData file uploads on SDK 58+ (RN {uri,name,type} is rejected).
+  const doFetch = isForm ? expoFetch : fetch;
   let res: Response;
   try {
-    res = await fetch(API_URL + path, {
+    res = await doFetch(url, {
       method,
       headers,
       body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
     });
-  } catch {
+  } catch (err) {
+    console.warn('[GNG AI] fetch network error', {
+      url,
+      ms: Date.now() - started,
+      message: err instanceof Error ? err.message : String(err),
+    });
     throw new ApiError(0, 'offline');
   }
   const text = await res.text();
-  const data = text ? JSON.parse(text) : {};
+  if (isAi) {
+    console.log('[GNG AI] fetch response', {
+      url,
+      status: res.status,
+      ms: Date.now() - started,
+      bodyPreview: text.slice(0, 240),
+    });
+  }
+  let data: Record<string, unknown> | unknown[] = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    console.warn('[GNG AI] non-JSON response', { status: res.status, preview: text.slice(0, 200) });
+    throw new ApiError(res.status || 0, 'offline');
+  }
   if (!res.ok) {
     if (res.status === 401 && onUnauthorized) onUnauthorized();
-    throw new ApiError(res.status, data.error ?? 'error');
+    throw new ApiError(res.status, (data as { error?: string }).error ?? 'error');
   }
   return data as T;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, isForm = false): Promise<T> {
+  try {
+    return await requestOnce<T>(method, path, body, isForm);
+  } catch (e) {
+    // One retry for flaky LAN / Android connection pool drops.
+    if (e instanceof ApiError && e.status === 0 && method === 'GET') {
+      await new Promise((r) => setTimeout(r, 300));
+      return requestOnce<T>(method, path, body, isForm);
+    }
+    throw e;
+  }
 }
 
 export type Garage = { id: string; name: string; phone: string; address: string | null; gstin: string | null; language: Language };
@@ -133,14 +190,69 @@ export const api = {
     request<{ ok: true }>('PATCH', `/stock/${id}`, body),
 
   /** Upload a voice clip or photo; returns what the AI understood (nothing saved yet). */
-  understand: (file: { uri: string; mimeType: string; name: string }, kind: 'voice' | 'photo', opts: { jobId?: string | null; screen: string }) => {
+  understand: async (
+    file: { uri: string; mimeType: string; name: string },
+    kind: 'voice' | 'photo',
+    opts: { jobId?: string | null; screen: string },
+  ) => {
+    // SDK 58: pass an expo-file-system File (Blob), not RN's { uri, name, type }.
+    const upload = new File(file.uri);
     const form = new FormData();
-    // React Native's FormData accepts { uri, name, type } for files.
-    form.append('file', { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
+    form.append('file', upload);
     const qs = new URLSearchParams({ kind, screen: opts.screen });
     if (opts.jobId) qs.set('jobId', opts.jobId);
-    return request<{ commandId: string; result: AiResult }>('POST', `/ai/understand?${qs.toString()}`, form, true);
+    console.log('[GNG AI] understand upload', {
+      kind,
+      name: file.name,
+      mimeType: file.mimeType,
+      uriTail: file.uri.slice(-48),
+      fileExists: upload.exists,
+      fileSize: upload.size,
+      screen: opts.screen,
+      jobId: opts.jobId ?? null,
+      api: resolveBaseUrl(),
+    });
+    const started = Date.now();
+    try {
+      const out = await request<{ commandId: string; result: AiResult }>(
+        'POST',
+        `/ai/understand?${qs.toString()}`,
+        form,
+        true,
+      );
+      console.log('[GNG AI] understand ok', {
+        ms: Date.now() - started,
+        commandId: out.commandId,
+        intent: out.result.intent,
+        transcript: out.result.transcript?.slice(0, 80) ?? null,
+        reply: out.result.reply?.slice(0, 80) ?? null,
+      });
+      return out;
+    } catch (e) {
+      console.warn('[GNG AI] understand failed', {
+        ms: Date.now() - started,
+        status: e instanceof ApiError ? e.status : undefined,
+        message: e instanceof Error ? e.message : String(e),
+      });
+      throw e;
+    }
   },
-  apply: (body: { commandId?: string; result: AiResult; jobId?: string | null }) =>
-    request<ApplyResponse>('POST', '/ai/apply', body),
+  apply: async (body: { commandId?: string; result: AiResult; jobId?: string | null }) => {
+    console.log('[GNG AI] apply start', {
+      commandId: body.commandId ?? null,
+      intent: body.result.intent,
+      jobId: body.jobId ?? null,
+    });
+    try {
+      const out = await request<ApplyResponse>('POST', '/ai/apply', body);
+      console.log('[GNG AI] apply ok', { message: out.message, jobId: out.jobId ?? null });
+      return out;
+    } catch (e) {
+      console.warn('[GNG AI] apply failed', {
+        message: e instanceof Error ? e.message : String(e),
+        status: e instanceof ApiError ? e.status : undefined,
+      });
+      throw e;
+    }
+  },
 };

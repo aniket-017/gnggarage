@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ScrollView, Text } from 'react-native';
 import type { Language } from '@gng/shared';
 import { Button, ErrorBanner, Field, SectionTitle, Segmented } from '@/components/ui';
-import { API_URL, api } from '@/lib/api';
+import { getApiUrl, api } from '@/lib/api';
 import { languageNames } from '@/lib/i18n';
 import { errorText, useSession } from '@/lib/session';
 import { colors, space, type } from '@/lib/theme';
@@ -41,7 +41,7 @@ export default function Settings() {
       <Button title={msg === '✓' ? '✓ ' + t('save') : t('save')} icon="save" variant="accent" loading={busy} onPress={save} />
       <Button title={t('logout')} icon="log-out-outline" variant="danger" onPress={() => void signOut()} />
       <Text style={{ color: colors.textFaint, fontSize: type.small, textAlign: 'center' }}>
-        {user?.phone} · {API_URL}
+        {user?.phone} · {getApiUrl()}
       </Text>
     </ScrollView>
   );

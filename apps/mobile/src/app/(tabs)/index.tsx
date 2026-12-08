@@ -4,7 +4,7 @@ import { rupees } from '@gng/shared';
 import { Header } from '@/components/Header';
 import { JobCard } from '@/components/JobCard';
 import { Button, Empty, ErrorBanner, Loading, SectionTitle } from '@/components/ui';
-import { api } from '@/lib/api';
+import { getApiUrl, api } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { colors, radius, space, type } from '@/lib/theme';
 import { useLoad, useScreenContext } from '@/lib/useLoad';
@@ -16,6 +16,7 @@ export default function Today() {
   const summary = useLoad(() => api.today());
 
   const dateText = new Date().toLocaleDateString(lang === 'en' ? 'en-IN' : `${lang}-IN`, { weekday: 'long', day: 'numeric', month: 'long' });
+  const offlineText = jobs.error && jobs.data == null ? `${jobs.error}\n${getApiUrl()}` : null;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -42,7 +43,7 @@ export default function Today() {
               </View>
             </Header>
             <View style={{ paddingHorizontal: space.lg }}>
-              {jobs.error ? <View style={{ marginTop: space.lg }}><ErrorBanner text={jobs.error} onRetry={jobs.reload} /></View> : null}
+              {offlineText ? <View style={{ marginTop: space.lg }}><ErrorBanner text={offlineText} onRetry={jobs.reload} /></View> : null}
               <SectionTitle right={<Button title={t('newJobManual')} icon="create-outline" variant="ghost" compact onPress={() => router.push('/new-job')} />}>
                 {t('openJobs')}
               </SectionTitle>

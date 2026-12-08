@@ -74,8 +74,17 @@ export function CommandProvider({ children }: { children: ReactNode }) {
     async (file: { uri: string; mimeType: string; name: string }, kind: 'voice' | 'photo') => {
       setPhase('thinking');
       const jobId = activeJobId;
+      console.log('[GNG AI] send start', {
+        kind,
+        name: file.name,
+        mimeType: file.mimeType,
+        uriTail: file.uri.slice(-48),
+        screen,
+        jobId,
+      });
       try {
         const { commandId, result } = await api.understand(file, kind, { jobId, screen });
+        console.log('[GNG AI] send understood', { commandId, intent: result.intent, reply: result.reply?.slice(0, 80) });
         if (result.intent === 'unknown') {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
           showToast(result.reply || t('tryAgain'), 'error');
@@ -93,6 +102,10 @@ export function CommandProvider({ children }: { children: ReactNode }) {
         setPending({ commandId, result, jobId });
         setPhase('confirm');
       } catch (e) {
+        console.warn('[GNG AI] send failed', {
+          kind,
+          message: e instanceof Error ? e.message : String(e),
+        });
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         showToast(errorText(e, t), 'error');
         setPhase('idle');
@@ -124,12 +137,15 @@ export function CommandProvider({ children }: { children: ReactNode }) {
     await recorder.stop();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const uri = recorder.uri;
+    const ms = recState.durationMillis;
+    console.log('[GNG AI] recording stopped', { uri: uri?.slice(-48) ?? null, durationMs: ms });
     if (!uri) {
+      console.warn('[GNG AI] recorder.uri missing after stop');
       setPhase('idle');
       return;
     }
     await send({ uri, mimeType: 'audio/mp4', name: 'voice.m4a' }, 'voice');
-  }, [phase, recorder, send]);
+  }, [phase, recState.durationMillis, recorder, send]);
 
   // Safety: stop at 60 seconds.
   useEffect(() => {
@@ -140,12 +156,23 @@ export function CommandProvider({ children }: { children: ReactNode }) {
     if (phase !== 'idle') return;
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
+      console.warn('[GNG AI] camera permission denied');
       Alert.alert('Camera', 'Please allow camera access in Settings.');
       return;
     }
     const res = await ImagePicker.launchCameraAsync({ quality: 0.6, allowsEditing: false });
-    if (res.canceled || !res.assets?.[0]) return;
+    if (res.canceled || !res.assets?.[0]) {
+      console.log('[GNG AI] camera canceled');
+      return;
+    }
     const a = res.assets[0];
+    console.log('[GNG AI] photo captured', {
+      mimeType: a.mimeType,
+      width: a.width,
+      height: a.height,
+      fileSize: a.fileSize,
+      uriTail: a.uri.slice(-48),
+    });
     await send({ uri: a.uri, mimeType: a.mimeType ?? 'image/jpeg', name: a.fileName ?? 'photo.jpg' }, 'photo');
   }, [phase, send]);
 
