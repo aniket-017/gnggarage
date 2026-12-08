@@ -29,7 +29,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
 
       - name: Install dependencies
@@ -84,6 +84,19 @@ jobs:
               exit 1
             fi
 
+            if ! grep -qE '^DATABASE_URL=.+' apps/api/.env; then
+              echo "apps/api/.env is missing DATABASE_URL. Add Neon pooled + unpooled URLs."
+              exit 1
+            fi
+            if ! grep -qE '^DATABASE_URL_UNPOOLED=.+' apps/api/.env; then
+              echo "apps/api/.env is missing DATABASE_URL_UNPOOLED (needed for db:push)."
+              exit 1
+            fi
+            if grep -qE '^DATABASE_URL=\.\.\.|^DATABASE_URL_UNPOOLED=\.\.\.' apps/api/.env; then
+              echo "apps/api/.env still has placeholder DATABASE_URL=... values. Paste real Neon URLs."
+              exit 1
+            fi
+
             # Keep production on port 7413 (nginx proxies the domain here)
             if grep -q '^PORT=' apps/api/.env; then
               sed -i 's/^PORT=.*/PORT=7413/' apps/api/.env
@@ -91,6 +104,7 @@ jobs:
               echo 'PORT=7413' >> apps/api/.env
             fi
 
+            node -v
             npm ci
             npm run db:push -w api
 
