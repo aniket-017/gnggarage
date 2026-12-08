@@ -4,8 +4,9 @@ module.exports = {
     {
       name: 'gnggarage-api',
       cwd: __dirname,
-      script: 'npm',
-      args: 'run start -w api',
+      // Prefer tsx binary over `npm run` — more reliable under non-interactive PM2/SSH.
+      script: 'node_modules/tsx/dist/cli.mjs',
+      args: 'apps/api/src/server.ts',
       instances: 1,
       autorestart: true,
       watch: false,

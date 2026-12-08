@@ -56,15 +56,21 @@ jobs:
 
       - name: Sync code to server
         run: |
+          # Keep apps/mobile in sync (package.json only needed for npm workspaces).
+          # Do not exclude the whole mobile app or `npm ci` breaks on the server.
           rsync -az --delete \
             -e "ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes" \
             --exclude '.git/' \
             --exclude 'node_modules/' \
             --exclude '.env' \
+            --exclude '.env.local' \
             --exclude 'apps/api/.env' \
-            --exclude 'apps/mobile/' \
+            --exclude 'apps/mobile/.expo/' \
+            --exclude 'apps/mobile/android/' \
+            --exclude 'apps/mobile/ios/' \
             --exclude '.expo/' \
             --exclude '_to_delete/' \
+            --exclude '.agents/' \
             --exclude '*.log' \
             ./ "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/"
 
@@ -126,16 +132,30 @@ jobs:
               exit 1
             fi
 
-            echo "==> Restarting PM2"
+            if [ ! -f node_modules/tsx/dist/cli.mjs ]; then
+              echo "Missing node_modules/tsx — npm ci did not install deps correctly"
+              ls -la node_modules | head
+              exit 1
+            fi
+
+            echo "==> PM2 ($(pm2 -v))"
             if pm2 describe gnggarage-api >/dev/null 2>&1; then
-              pm2 reload ecosystem.config.cjs --update-env
+              echo "gnggarage-api already present — restarting"
+              pm2 restart gnggarage-api --update-env
             else
+              echo "gnggarage-api not found — starting fresh"
               pm2 start ecosystem.config.cjs
             fi
             pm2 save
+            pm2 status gnggarage-api
 
-            sleep 2
+            sleep 3
             echo "==> Health check"
-            curl -fsS "http://127.0.0.1:7413/api/health"
+            if ! curl -fsS "http://127.0.0.1:7413/api/health"; then
+              echo
+              echo "Health check failed — last PM2 logs:"
+              pm2 logs gnggarage-api --lines 80 --nostream || true
+              exit 1
+            fi
             echo
             echo "Deployed. Public URL: https://gnggarage.jasdigitaltechnologies.com"
