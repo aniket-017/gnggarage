@@ -98,8 +98,28 @@ export async function buildServer() {
   return app;
 }
 
-const isMain = process.argv[1]?.replace(/\\/g, '/').endsWith('server.ts');
+// PM2 runs `node node_modules/tsx/dist/cli.mjs apps/api/src/server.ts`, so argv[1]
+// is cli.mjs — check the whole argv (and import.meta) rather than only argv[1].
+const thisFile = fileURLToPath(import.meta.url).replace(/\\/g, '/');
+const isMain = process.argv.some((arg) => {
+  const normalized = String(arg).replace(/\\/g, '/');
+  return (
+    normalized === thisFile ||
+    normalized.endsWith('apps/api/src/server.ts') ||
+    normalized.endsWith('apps/api/src/server.js') ||
+    normalized === 'src/server.ts' ||
+    normalized === 'src/server.js' ||
+    normalized.endsWith('/src/server.ts') ||
+    normalized.endsWith('/src/server.js')
+  );
+});
+
 if (isMain) {
-  const app = await buildServer();
-  await app.listen({ port: env.port, host: '0.0.0.0' });
+  try {
+    const app = await buildServer();
+    await app.listen({ port: env.port, host: '0.0.0.0' });
+  } catch (err) {
+    console.error('Failed to start gnggarage-api:', err);
+    process.exit(1);
+  }
 }

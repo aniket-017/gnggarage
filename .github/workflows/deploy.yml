@@ -144,29 +144,19 @@ jobs:
             fi
 
             echo "==> PM2 ($(pm2 -v))"
-            # Avoid `set -e` + failing `pm2 describe` quirks under non-interactive SSH.
+            # Always re-apply ecosystem.config.cjs so script/args stay in sync.
+            # `pm2 restart` alone keeps a stale script from an older start.
             set +e
-            pm2 describe gnggarage-api >/tmp/gnggarage-pm2-describe.log 2>&1
-            desc_ec=$?
-            set -e
-
-            set +e
-            if [ "$desc_ec" -eq 0 ]; then
-              echo "gnggarage-api already present — restarting"
-              pm2_out=$(pm2 restart gnggarage-api --update-env 2>&1)
-              pm2_ec=$?
-            else
-              echo "gnggarage-api not found — starting fresh"
-              pm2_out=$(pm2 start /home/admin/gnggarage/ecosystem.config.cjs 2>&1)
-              pm2_ec=$?
-            fi
+            pm2 delete gnggarage-api >/tmp/gnggarage-pm2-delete.log 2>&1
+            pm2_out=$(pm2 start /home/admin/gnggarage/ecosystem.config.cjs 2>&1)
+            pm2_ec=$?
             set -e
             printf '%s\n' "$pm2_out"
 
             if [ "$pm2_ec" -ne 0 ]; then
               echo "PM2 failed with exit $pm2_ec"
-              echo "--- pm2 describe log ---"
-              cat /tmp/gnggarage-pm2-describe.log || true
+              echo "--- pm2 delete log ---"
+              cat /tmp/gnggarage-pm2-delete.log || true
               echo "--- pm2 list ---"
               pm2 list || true
               echo "--- recent logs ---"
@@ -177,12 +167,21 @@ jobs:
             pm2 save
             pm2 list
 
-            sleep 3
             echo "==> Health check"
-            if ! curl -fsS "http://127.0.0.1:7413/api/health"; then
+            healthy=0
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              sleep 1
+              if curl -fsS "http://127.0.0.1:7413/api/health"; then
+                healthy=1
+                break
+              fi
+              echo "attempt $i failed, retrying..."
+            done
+            if [ "$healthy" -ne 1 ]; then
               echo
               echo "Health check failed — last PM2 logs:"
-              pm2 logs gnggarage-api --lines 80 --nostream || true
+              pm2 describe gnggarage-api || true
+              pm2 logs gnggarage-api --lines 120 --nostream || true
               exit 1
             fi
             echo
