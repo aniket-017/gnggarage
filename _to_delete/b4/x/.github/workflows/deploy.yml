@@ -1,0 +1,189 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEPLOY_HOST: 154.53.42.27
+  DEPLOY_USER: admin
+  DEPLOY_PATH: /home/admin/gnggarage
+  APP_PORT: "7413"
+  APP_URL: https://gnggarage.jasdigitaltechnologies.com
+
+jobs:
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+  deploy:
+    name: Deploy API
+    needs: typecheck
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup SSH key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+
+      - name: Sync code to server
+        run: |
+          # Keep apps/mobile in sync (package.json only needed for npm workspaces).
+          # Do not exclude the whole mobile app or `npm ci` breaks on the server.
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes" \
+            --exclude '.git/' \
+            --exclude 'node_modules/' \
+            --exclude '.env' \
+            --exclude '.env.local' \
+            --exclude 'apps/api/.env' \
+            --exclude 'apps/mobile/.expo/' \
+            --exclude 'apps/mobile/android/' \
+            --exclude 'apps/mobile/ios/' \
+            --exclude '.expo/' \
+            --exclude '_to_delete/' \
+            --exclude 'data/' \
+            --exclude '.agents/' \
+            --exclude '*.log' \
+            ./ "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/"
+
+      - name: Install deps, migrate, restart with PM2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ env.DEPLOY_HOST }}
+          username: ${{ env.DEPLOY_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script_stop: true
+          command_timeout: 15m
+          script: |
+            set -euo pipefail
+            cd /home/admin/gnggarage
+
+            if [ ! -f apps/api/.env ]; then
+              echo "Missing apps/api/.env on the server. Create it before deploying."
+              exit 1
+            fi
+
+            if ! grep -qE '^DATABASE_URL=.+' apps/api/.env; then
+              echo "apps/api/.env is missing DATABASE_URL. Add Neon pooled + unpooled URLs."
+              exit 1
+            fi
+            if ! grep -qE '^DATABASE_URL_UNPOOLED=.+' apps/api/.env; then
+              echo "apps/api/.env is missing DATABASE_URL_UNPOOLED (needed for db:push)."
+              exit 1
+            fi
+            if grep -qE '^DATABASE_URL=\.\.\.|^DATABASE_URL_UNPOOLED=\.\.\.' apps/api/.env; then
+              echo "apps/api/.env still has placeholder DATABASE_URL=... values. Paste real Neon URLs."
+              exit 1
+            fi
+
+            # Keep production on port 7413 (nginx proxies the domain here)
+            if grep -q '^PORT=' apps/api/.env; then
+              sed -i 's/^PORT=.*/PORT=7413/' apps/api/.env
+            else
+              echo 'PORT=7413' >> apps/api/.env
+            fi
+
+            echo "==> Node $(node -v)"
+            npm ci
+
+            # drizzle-kit can exit 1 under SSH/non-TTY even after "No changes detected"
+            echo "==> db:push"
+            set +e
+            push_out=$(npm run db:push -w api 2>&1)
+            push_ec=$?
+            set -e
+            printf '%s\n' "$push_out"
+            if [ "$push_ec" -ne 0 ] && ! printf '%s\n' "$push_out" | grep -qE 'No changes detected|Changes applied'; then
+              echo "db:push failed with exit $push_ec"
+              exit "$push_ec"
+            fi
+            echo "==> db:push OK"
+
+            if ! command -v pm2 >/dev/null 2>&1; then
+              echo "pm2 is not installed. Install with: npm i -g pm2"
+              exit 1
+            fi
+
+            if [ ! -f /home/admin/gnggarage/node_modules/tsx/dist/cli.mjs ]; then
+              echo "Missing node_modules/tsx — npm ci did not install deps correctly"
+              ls -la node_modules | head || true
+              exit 1
+            fi
+            if [ ! -f /home/admin/gnggarage/ecosystem.config.cjs ]; then
+              echo "Missing ecosystem.config.cjs at repo root"
+              exit 1
+            fi
+
+            echo "==> PM2 ($(pm2 -v))"
+            # Avoid `set -e` + failing `pm2 describe` quirks under non-interactive SSH.
+            set +e
+            pm2 describe gnggarage-api >/tmp/gnggarage-pm2-describe.log 2>&1
+            desc_ec=$?
+            set -e
+
+            set +e
+            if [ "$desc_ec" -eq 0 ]; then
+              echo "gnggarage-api already present — restarting"
+              pm2_out=$(pm2 restart gnggarage-api --update-env 2>&1)
+              pm2_ec=$?
+            else
+              echo "gnggarage-api not found — starting fresh"
+              pm2_out=$(pm2 start /home/admin/gnggarage/ecosystem.config.cjs 2>&1)
+              pm2_ec=$?
+            fi
+            set -e
+            printf '%s\n' "$pm2_out"
+
+            if [ "$pm2_ec" -ne 0 ]; then
+              echo "PM2 failed with exit $pm2_ec"
+              echo "--- pm2 describe log ---"
+              cat /tmp/gnggarage-pm2-describe.log || true
+              echo "--- pm2 list ---"
+              pm2 list || true
+              echo "--- recent logs ---"
+              pm2 logs gnggarage-api --lines 80 --nostream || true
+              exit "$pm2_ec"
+            fi
+
+            pm2 save
+            pm2 list
+
+            sleep 3
+            echo "==> Health check"
+            if ! curl -fsS "http://127.0.0.1:7413/api/health"; then
+              echo
+              echo "Health check failed — last PM2 logs:"
+              pm2 logs gnggarage-api --lines 80 --nostream || true
+              exit 1
+            fi
+            echo
+            echo "Deployed. Public URL: https://gnggarage.jasdigitaltechnologies.com"

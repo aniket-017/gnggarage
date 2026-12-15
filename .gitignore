@@ -7,3 +7,5 @@ apps/mobile/android/
 apps/mobile/ios/
 .neon
 .env.local
+# Job photos and garage logos (server only)
+data/

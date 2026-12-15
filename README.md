@@ -92,6 +92,26 @@ To point at production, create `apps/mobile/.env` with `EXPO_PUBLIC_API_URL=http
 
 Press `w` in the Expo window to open the app in a browser (mic and camera need the phone).
 
+### Android builds (EAS)
+
+From the repo root (Expo account logged in):
+
+```bat
+cd apps\mobile
+npx eas-cli@latest login
+npx eas-cli@latest build:configure
+```
+
+Then:
+
+| Command | Output | Use |
+| --- | --- | --- |
+| `npm run mobile:apk` | APK | Testing / internal install |
+| `npm run mobile:aab` | AAB | Google Play Store upload |
+| `npm run mobile:store-apk` | APK | Production-signed APK (if you need APK as well as AAB) |
+
+Store builds use `EXPO_PUBLIC_API_URL=https://gnggarage.jasdigitaltechnologies.com`.
+
 ## Website (`frontend/`)
 
 Plain HTML, CSS and JavaScript, no build step. The API serves it as static files, so it deploys with the API.

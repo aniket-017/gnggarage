@@ -12,6 +12,8 @@ type Session = {
   signedIn: boolean;
   user: User | null;
   garage: Garage | null;
+  /** Replace the garage after a settings save or logo upload. */
+  setGarage: (g: Garage) => void;
   lang: Language;
   t: (key: TKey) => string;
   signIn: (token: string, user: User, garage: Garage) => Promise<void>;
@@ -106,6 +108,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       signedIn: !!user,
       user,
       garage,
+      setGarage,
       lang,
       t,
       signIn,

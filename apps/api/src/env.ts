@@ -16,6 +16,12 @@ export const env = {
   geminiModel: process.env.GEMINI_MODEL ?? 'gemini-3.5-flash',
   port: Number(process.env.PORT ?? 7413),
   webDir: process.env.WEB_DIR || '',
+  /** Where photos and logos are stored (default: <repo>/data/uploads, kept out of deploys). */
+  uploadDir: process.env.UPLOAD_DIR || '',
+  /** Password for the super admin dashboard at /admin/. Admin is switched off when empty. */
+  adminPassword: process.env.ADMIN_PASSWORD || '',
+  /** Public address used in links sent to customers, e.g. https://gnggarage.jasdigitaltechnologies.com */
+  publicUrl: (process.env.PUBLIC_URL || '').replace(/\/$/, ''),
   site: {
     name: process.env.SITE_NAME || 'GNG Garage',
     legalName: process.env.SITE_LEGAL_NAME || '',

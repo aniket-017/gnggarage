@@ -10,12 +10,17 @@
     "expo-audio": "~58.0.12",
     "expo-constants": "~58.0.16",
     "expo-file-system": "~58.0.16",
+    "expo-font": "~58.0.12",
     "expo-haptics": "~58.0.8",
+    "expo-image-manipulator": "~58.0.16",
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.34",
     "expo-secure-store": "~58.0.3",
+    "expo-sharing": "~58.0.24",
     "expo-speech": "~58.0.4",
+    "expo-speech-recognition": "~58.2.0",
+    "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
     "react": "19.3.0",
     "react-dom": "^19.3.0",
@@ -34,7 +39,14 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:preview": "npx eas-cli@latest build --platform android --profile preview",
+    "build:production": "npx eas-cli@latest build --platform android --profile production",
+    "build:production-apk": "npx eas-cli@latest build --platform android --profile production-apk",
+    "mobile:apk": "npx eas-cli@latest build --platform android --profile preview",
+    "mobile:aab": "npx eas-cli@latest build --platform android --profile production",
+    "mobile:store-apk": "npx eas-cli@latest build --platform android --profile production-apk",
+    "submit:android": "npx eas-cli@latest submit --platform android --profile production"
   },
   "private": true
 }

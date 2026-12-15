@@ -1,17 +1,23 @@
-import { and, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import {
   normalizePhone,
   normalizePlate,
   type AiItem,
   type AiStockItem,
   type DaySummary,
+  type Expense,
   type JobDetail,
+  type Period,
+  type PeriodSummary,
+  type PhotoTag,
+  type ReminderRow,
   type JobStatus,
   type JobSummary,
   type PaymentMode,
   type VehicleType,
 } from '@gng/shared';
 import { db, type DB, schema as s } from './db/index.js';
+import { fileLink, pdfLink } from './files.js';
 
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 export type Q = DB | Tx;
@@ -33,6 +39,20 @@ export function startOfTodayIST(now = new Date()): Date {
   const ist = new Date(now.getTime() + IST_OFFSET_MS);
   ist.setUTCHours(0, 0, 0, 0);
   return new Date(ist.getTime() - IST_OFFSET_MS);
+}
+
+/** Start of today, this week (Monday) or this month, India time. */
+export function periodStartIST(period: Period, now = new Date()): Date {
+  const ist = new Date(now.getTime() + IST_OFFSET_MS);
+  ist.setUTCHours(0, 0, 0, 0);
+  if (period === 'week') ist.setUTCDate(ist.getUTCDate() - ((ist.getUTCDay() + 6) % 7));
+  if (period === 'month') ist.setUTCDate(1);
+  return new Date(ist.getTime() - IST_OFFSET_MS);
+}
+
+/** YYYY-MM-DD of a moment, India time. */
+export function istDate(d: Date): string {
+  return new Date(d.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 /* ---------- Customers and vehicles ---------- */
@@ -176,6 +196,12 @@ export async function addItemsToJob(q: Q, garageId: string, jobId: string, items
   if (job.status === 'billed' || job.status === 'closed') {
     throw new HttpError(409, 'Bill is already made; items cannot be added');
   }
+  const [garage] = await q
+    .select({ gstin: s.garages.gstin, labourGstRate: s.garages.labourGstRate })
+    .from(s.garages)
+    .where(eq(s.garages.id, garageId));
+  // GST only applies when the garage is registered (has a GSTIN).
+  const registered = !!garage?.gstin?.trim();
   const added = [];
   for (const it of items) {
     const inv = it.kind === 'part' ? await matchInventory(q, garageId, it.name) : null;
@@ -190,7 +216,7 @@ export async function addItemsToJob(q: Q, garageId: string, jobId: string, items
         name: inv?.name ?? it.name,
         qty: it.qty > 0 ? it.qty : 1,
         rate: Math.round(rate),
-        gstRate: inv?.gstRate ?? 0,
+        gstRate: !registered ? 0 : it.kind === 'labour' ? garage.labourGstRate : (inv?.gstRate ?? 0),
       })
       .returning();
     added.push(row);
@@ -222,7 +248,8 @@ export function computeTotals(items: { kind: string; qty: number; rate: number; 
     const line = Math.round(i.qty * i.rate);
     if (i.kind === 'labour') labour += line;
     else parts += line;
-    gst += Math.round((line * i.gstRate) / 100);
+    // CGST and SGST are each half the rate, rounded per line, so the two always match.
+    gst += 2 * Math.round((line * i.gstRate) / 200);
   }
   return { parts, labour, gst, total: parts + labour + gst };
 }
@@ -245,6 +272,11 @@ export async function getJobDetail(q: Q, garageId: string, jobId: string): Promi
     .where(eq(s.invoices.jobCardId, jobId))
     .orderBy(desc(s.invoices.createdAt))
     .limit(1);
+  const photos = await q
+    .select()
+    .from(s.jobPhotos)
+    .where(eq(s.jobPhotos.jobCardId, jobId))
+    .orderBy(asc(s.jobPhotos.createdAt));
   let paid = 0;
   if (invoice) {
     const [{ sum }] = await q
@@ -283,6 +315,8 @@ export async function getJobDetail(q: Q, garageId: string, jobId: string): Promi
     })),
     invoice: invoice ? { id: invoice.id, number: invoice.number, total: invoice.total, paid } : null,
     totals: computeTotals(items),
+    photos: photos.map((p) => ({ id: p.id, tag: p.tag as PhotoTag, url: fileLink(p.url), createdAt: p.createdAt.toISOString() })),
+    pdf: { estimate: pdfLink('estimate', job.id), bill: invoice ? pdfLink('bill', job.id) : null },
   };
 }
 
@@ -402,6 +436,7 @@ export async function makeBill(
       .where(eq(s.customers.id, detail.customer.id));
   }
   await touchJob(q, jobId, { status: 'billed' });
+  await autoReminder(q, garageId, detail.vehicle.id, detail.vehicle.type, detail.kmIn);
   return { invoice, paidNow, due };
 }
 
@@ -540,3 +575,201 @@ export async function searchVehicles(q: Q, garageId: string, text: string) {
 }
 
 export { db };
+
+/* ---------- Period hisaab ---------- */
+
+export async function periodSummary(q: Q, garageId: string, period: Period): Promise<PeriodSummary> {
+  const from = periodStartIST(period);
+  const pay = and(eq(s.payments.garageId, garageId), gte(s.payments.createdAt, from));
+  const modes = await q
+    .select({ mode: s.payments.mode, sum: sql<number>`coalesce(sum(${s.payments.amount}), 0)::int` })
+    .from(s.payments)
+    .where(pay)
+    .groupBy(s.payments.mode);
+  const byModeAll = Object.fromEntries(modes.map((m) => [m.mode, m.sum])) as Record<string, number>;
+  const byMode = { cash: byModeAll.cash ?? 0, upi: byModeAll.upi ?? 0, card: byModeAll.card ?? 0 };
+  const collected = byMode.cash + byMode.upi + byMode.card;
+  const [{ udhaarReceived }] = await q
+    .select({ udhaarReceived: sql<number>`coalesce(sum(${s.payments.amount}), 0)::int` })
+    .from(s.payments)
+    .where(and(pay, isNull(s.payments.invoiceId), ne(s.payments.mode, 'udhaar')));
+  const [{ billed, billsCount }] = await q
+    .select({ billed: sql<number>`coalesce(sum(${s.invoices.total}), 0)::int`, billsCount: sql<number>`count(*)::int` })
+    .from(s.invoices)
+    .where(and(eq(s.invoices.garageId, garageId), gte(s.invoices.createdAt, from)));
+  const [{ expenses }] = await q
+    .select({ expenses: sql<number>`coalesce(sum(${s.expenses.amount}), 0)::int` })
+    .from(s.expenses)
+    .where(and(eq(s.expenses.garageId, garageId), gte(s.expenses.createdAt, from)));
+  const [{ totalUdhaar }] = await q
+    .select({ totalUdhaar: sql<number>`coalesce(sum(${s.customers.udhaarBalance}), 0)::int` })
+    .from(s.customers)
+    .where(eq(s.customers.garageId, garageId));
+
+  let days: PeriodSummary['days'] = [];
+  if (period !== 'today') {
+    const payDay = sql<string>`to_char(${s.payments.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`;
+    const expDay = sql<string>`to_char(${s.expenses.createdAt} at time zone 'Asia/Kolkata', 'YYYY-MM-DD')`;
+    const payRows = await q
+      .select({ day: payDay, sum: sql<number>`coalesce(sum(${s.payments.amount}), 0)::int` })
+      .from(s.payments)
+      .where(and(pay, ne(s.payments.mode, 'udhaar')))
+      .groupBy(payDay);
+    const expRows = await q
+      .select({ day: expDay, sum: sql<number>`coalesce(sum(${s.expenses.amount}), 0)::int` })
+      .from(s.expenses)
+      .where(and(eq(s.expenses.garageId, garageId), gte(s.expenses.createdAt, from)))
+      .groupBy(expDay);
+    const today = istDate(new Date());
+    for (let d = new Date(from.getTime()); ; d = new Date(d.getTime() + 86_400_000)) {
+      const key = istDate(d);
+      if (key > today) break;
+      days.push({
+        date: key,
+        collected: payRows.find((r) => r.day === key)?.sum ?? 0,
+        expenses: expRows.find((r) => r.day === key)?.sum ?? 0,
+      });
+    }
+  }
+  return {
+    period,
+    from: from.toISOString(),
+    collected,
+    byMode,
+    udhaarReceived,
+    billed,
+    billsCount,
+    expenses,
+    newUdhaar: byModeAll.udhaar ?? 0,
+    net: collected - expenses,
+    totalUdhaar,
+    days,
+  };
+}
+
+export async function listExpenses(q: Q, garageId: string, period: Period): Promise<Expense[]> {
+  const rows = await q
+    .select()
+    .from(s.expenses)
+    .where(and(eq(s.expenses.garageId, garageId), gte(s.expenses.createdAt, periodStartIST(period))))
+    .orderBy(desc(s.expenses.createdAt))
+    .limit(200);
+  return rows.map((e) => ({ id: e.id, amount: e.amount, note: e.note, createdAt: e.createdAt.toISOString() }));
+}
+
+/* ---------- Service reminders ---------- */
+
+const DAY_MS = 86_400_000;
+/** Typical km per day when a vehicle has only one visit with a km reading. */
+const DEFAULT_KM_PER_DAY: Record<string, number> = { '2W': 25, '3W': 60, '4W': 35 };
+/** Default gap to the next service. */
+const SERVICE_KM: Record<string, number> = { '2W': 3000, '3W': 5000, '4W': 10000 };
+
+/**
+ * Add a reminder for a vehicle, replacing any reminder still waiting for it.
+ * Pass months from now and/or km (a gap added to the last reading, or an odometer reading).
+ */
+export async function setReminder(
+  q: Q,
+  garageId: string,
+  vehicleId: string,
+  opts: { months?: number | null; km?: number | null; kmIsAbsolute?: boolean },
+) {
+  const [v] = await q
+    .select()
+    .from(s.vehicles)
+    .where(and(eq(s.vehicles.id, vehicleId), eq(s.vehicles.garageId, garageId)));
+  if (!v) throw new HttpError(404, 'Vehicle not found');
+  let dueDate: Date | null = null;
+  if (opts.months && opts.months > 0) {
+    dueDate = new Date();
+    dueDate.setMonth(dueDate.getMonth() + Math.round(opts.months));
+  }
+  let dueKm: number | null = null;
+  if (opts.km && opts.km > 0) {
+    // "3000 km baad" is a gap; "15000 pe" is a reading. A number above the last reading is a reading.
+    const absolute = opts.kmIsAbsolute ?? (!v.lastKm || opts.km > v.lastKm);
+    // A gap needs a known reading to count from; without one, only the date is used.
+    dueKm = absolute ? Math.round(opts.km) : v.lastKm ? Math.round(v.lastKm + opts.km) : null;
+  }
+  if (!dueDate && !dueKm) {
+    dueDate = new Date();
+    dueDate.setMonth(dueDate.getMonth() + 3);
+  }
+  await q
+    .update(s.reminders)
+    .set({ doneAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(s.reminders.vehicleId, vehicleId), isNull(s.reminders.doneAt)));
+  const [r] = await q.insert(s.reminders).values({ garageId, vehicleId, dueDate, dueKm }).returning();
+  return r;
+}
+
+/** After a bill: remind in 3 months or after the usual service km, unless a reminder is already set. */
+async function autoReminder(q: Q, garageId: string, vehicleId: string, type: string, kmIn: number | null) {
+  const [pending] = await q
+    .select({ id: s.reminders.id })
+    .from(s.reminders)
+    .where(and(eq(s.reminders.vehicleId, vehicleId), isNull(s.reminders.doneAt), isNull(s.reminders.sentAt)))
+    .limit(1);
+  if (pending) return;
+  const dueDate = new Date();
+  dueDate.setMonth(dueDate.getMonth() + 3);
+  const dueKm = kmIn ? kmIn + (SERVICE_KM[type] ?? 3000) : null;
+  await q.insert(s.reminders).values({ garageId, vehicleId, dueDate, dueKm });
+}
+
+export async function listReminders(q: Q, garageId: string): Promise<ReminderRow[]> {
+  const rows = await q
+    .select({ r: s.reminders, v: s.vehicles, c: s.customers })
+    .from(s.reminders)
+    .innerJoin(s.vehicles, eq(s.vehicles.id, s.reminders.vehicleId))
+    .leftJoin(s.customers, eq(s.customers.id, s.vehicles.customerId))
+    .where(and(eq(s.reminders.garageId, garageId), isNull(s.reminders.doneAt)));
+  if (!rows.length) return [];
+
+  // Past km readings per vehicle, to guess how far each one is driven per day.
+  const ids = [...new Set(rows.map((x) => x.v.id))];
+  const readings = await q
+    .select({ vehicleId: s.jobCards.vehicleId, km: s.jobCards.kmIn, at: s.jobCards.createdAt })
+    .from(s.jobCards)
+    .where(and(inArray(s.jobCards.vehicleId, ids), isNotNull(s.jobCards.kmIn)))
+    .orderBy(asc(s.jobCards.createdAt));
+
+  const now = Date.now();
+  const todayStart = startOfTodayIST().getTime();
+  const out: ReminderRow[] = rows.map(({ r, v, c }) => {
+    const vr = readings.filter((x) => x.vehicleId === v.id && x.km != null) as { km: number; at: Date }[];
+    let perDay = DEFAULT_KM_PER_DAY[v.type] ?? 25;
+    if (vr.length >= 2) {
+      const first = vr[0];
+      const last = vr[vr.length - 1];
+      const days = (last.at.getTime() - first.at.getTime()) / DAY_MS;
+      if (days >= 7 && last.km > first.km) perDay = (last.km - first.km) / days;
+    }
+    const lastReading = vr[vr.length - 1];
+    const baseKm = lastReading?.km ?? v.lastKm;
+    const baseAt = lastReading?.at.getTime() ?? v.updatedAt.getTime();
+    const estKm = baseKm != null ? Math.round(baseKm + (perDay * (now - baseAt)) / DAY_MS) : null;
+
+    const candidates: number[] = [];
+    if (r.dueDate) candidates.push(r.dueDate.getTime());
+    if (r.dueKm != null && baseKm != null) candidates.push(baseAt + ((r.dueKm - baseKm) / perDay) * DAY_MS);
+    const dueOn = candidates.length ? Math.min(...candidates) : r.createdAt.getTime();
+    const state: ReminderRow['state'] = dueOn < todayStart ? 'overdue' : dueOn < todayStart + 8 * DAY_MS ? 'due' : 'upcoming';
+    return {
+      id: r.id,
+      vehicleId: v.id,
+      plate: v.plate,
+      vehicleLabel: [v.make, v.model].filter(Boolean).join(' ') || v.type,
+      customer: c ? { id: c.id, name: c.name, phone: c.phone } : null,
+      dueDate: r.dueDate?.toISOString() ?? null,
+      dueKm: r.dueKm,
+      lastKm: baseKm,
+      estKm,
+      dueOn: new Date(dueOn).toISOString(),
+      state,
+      sentAt: r.sentAt?.toISOString() ?? null,
+    };
+  });
+  return out.sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+}

@@ -1,0 +1,24 @@
+<en-IN>
+First test version of GNG Garage.
+• Speak or snap a photo to make job cards, bills and stock entries
+• Estimates and bills on WhatsApp
+• Udhaar list, daily hisaab and service history
+• Hindi, Marathi and English
+Please tell us what to fix or add.
+</en-IN>
+<hi-IN>
+GNG Garage का पहला टेस्ट वर्ज़न।
+• बोलकर या फोटो से जॉब कार्ड, बिल और स्टॉक
+• एस्टिमेट और बिल WhatsApp पर
+• उधार की लिस्ट, रोज़ का हिसाब और सर्विस हिस्ट्री
+• हिंदी, मराठी और English
+क्या ठीक करना है या जोड़ना है, ज़रूर बताएँ।
+</hi-IN>
+<mr-IN>
+GNG Garage चं पहिलं टेस्ट व्हर्जन.
+• बोलून किंवा फोटोने जॉब कार्ड, बिल आणि स्टॉक
+• एस्टिमेट आणि बिल WhatsApp वर
+• उधारीची यादी, रोजचा हिशोब आणि सर्व्हिस इतिहास
+• मराठी, हिंदी आणि English
+काय दुरुस्त करायचं किंवा जोडायचं ते नक्की सांगा.
+</mr-IN>

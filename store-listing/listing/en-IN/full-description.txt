@@ -1,0 +1,37 @@
+GNG Garage is the garage app you talk to. Built for two-wheeler and car mechanics in India, it turns what you say, or a photo you take, into job cards, bills, udhaar and stock, so you spend less time writing and more time on vehicles.
+
+Speak in your own words
+Hold the mic and talk the way you talk to your helper, in Hindi, Marathi, English or Hinglish:
+• "MH12 AB 1234 Activa, brake se awaaz aa rahi hai, oil change bhi" opens a new job card
+• "Brake shoe 350, labour 200 daal do" adds parts and labour to the job
+• "Bill banao, 500 UPI se, baaki udhaar" makes the bill and records the payment
+• "Aaj kitna kamaya?" shows today's collection
+
+GNG shows you what it understood before anything is saved. Anything it is not sure about is marked in yellow, so you can fix it with a tap.
+
+Or snap a photo
+• Number plate photo: finds the vehicle and its service history
+• Odometer photo: fills the kilometre reading
+• Supplier bill photo: adds the parts to your stock
+
+Everything a small garage runs on
+• Job cards with complaints, parts, labour and status, from arrival to delivery
+• Estimates and bills sent on WhatsApp, with or without GST
+• Cash, UPI, card, udhaar and part payments
+• Udhaar list: see who owes what and send a polite WhatsApp reminder
+• Stock that goes down with every bill, with low-stock alerts
+• Daily hisaab: collection, bills, expenses and new udhaar
+• Service reminders for the next visit
+• Full service history for every vehicle, searchable by number, name or phone
+• Screens in Hindi, Marathi and English
+
+Made for the workshop
+Big buttons, large text that is easy to read in sunlight, and simple screens that work on budget Android phones. Your customers don't need any app: they get estimates and bills on WhatsApp.
+
+Your data stays yours
+Each garage's records are kept separate and are never sold. Voice clips and photos are used only to fill in your forms. You can ask for a copy of your data or delete your account at any time.
+
+GNG Garage is free during our pilot. We are building it together with garages, so tell us what you need.
+
+Privacy policy: https://gnggarage.jasdigitaltechnologies.com/privacy/
+Help and contact: https://gnggarage.jasdigitaltechnologies.com/contact/

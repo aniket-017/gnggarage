@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { Language, LoginInput, normalizePhone } from '@gng/shared';
 import { db, schema as s } from '../db/index.js';
 import { HttpError } from '../services.js';
+import { DISABLED_MESSAGE } from '../garageStatus.js';
+import { fileLink, imageExt, removeFile, saveFile } from '../files.js';
 import { STARTER_PARTS } from '../db/starterParts.js';
 
 /**
@@ -40,6 +42,7 @@ export async function authRoutes(app: FastifyInstance) {
       });
     }
     const [garage] = await db.select().from(s.garages).where(eq(s.garages.id, user.garageId));
+    if (garage.disabledAt) throw new HttpError(403, DISABLED_MESSAGE);
     const token = app.jwt.sign({ userId: user.id, garageId: user.garageId });
     return { token, isNew, user: publicUser(user), garage: publicGarage(garage) };
   });
@@ -56,11 +59,13 @@ export async function authRoutes(app: FastifyInstance) {
     address: z.string().trim().max(300).nullable().optional(),
     gstin: z.string().trim().max(20).nullable().optional(),
     language: Language.optional(),
+    labourGstRate: z.number().int().min(0).max(28).optional(),
     ownerName: z.string().trim().max(80).optional(),
   });
 
   app.patch('/garage', { onRequest: [app.authenticate] }, async (req) => {
     const { ownerName, ...patch } = GaragePatch.parse(req.body);
+    if (patch.gstin !== undefined) patch.gstin = patch.gstin ? patch.gstin.toUpperCase() : null;
     const [garage] = await db
       .update(s.garages)
       .set({ ...patch, updatedAt: new Date() })
@@ -69,6 +74,34 @@ export async function authRoutes(app: FastifyInstance) {
     if (ownerName !== undefined) {
       await db.update(s.users).set({ name: ownerName }).where(eq(s.users.id, req.user.userId));
     }
+    return { garage: publicGarage(garage) };
+  });
+
+  /** Garage logo, printed on bills (JPG or PNG). */
+  app.post('/garage/logo', { onRequest: [app.authenticate] }, async (req) => {
+    const file = await req.file();
+    if (!file) throw new HttpError(400, 'No photo received');
+    const ext = imageExt(file.mimetype, file.filename);
+    if (ext === 'webp') throw new HttpError(400, 'Use a JPG or PNG logo');
+    const key = await saveFile(req.user.garageId, 'logo', await file.toBuffer(), ext);
+    const [old] = await db.select({ logoUrl: s.garages.logoUrl }).from(s.garages).where(eq(s.garages.id, req.user.garageId));
+    const [garage] = await db
+      .update(s.garages)
+      .set({ logoUrl: key, updatedAt: new Date() })
+      .where(eq(s.garages.id, req.user.garageId))
+      .returning();
+    await removeFile(old?.logoUrl);
+    return { garage: publicGarage(garage) };
+  });
+
+  app.delete('/garage/logo', { onRequest: [app.authenticate] }, async (req) => {
+    const [old] = await db.select({ logoUrl: s.garages.logoUrl }).from(s.garages).where(eq(s.garages.id, req.user.garageId));
+    const [garage] = await db
+      .update(s.garages)
+      .set({ logoUrl: null, updatedAt: new Date() })
+      .where(eq(s.garages.id, req.user.garageId))
+      .returning();
+    await removeFile(old?.logoUrl);
     return { garage: publicGarage(garage) };
   });
 }
@@ -84,6 +117,8 @@ function publicGarage(g: typeof s.garages.$inferSelect) {
     phone: g.phone,
     address: g.address,
     gstin: g.gstin,
+    logoUrl: g.logoUrl ? fileLink(g.logoUrl, 30) : null,
+    labourGstRate: g.labourGstRate,
     language: g.language as z.infer<typeof Language>,
   };
 }

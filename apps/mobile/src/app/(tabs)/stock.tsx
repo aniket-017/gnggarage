@@ -8,35 +8,63 @@ import { useCommand } from '@/components/command';
 import { Button, Card, ErrorBanner, Field, Loading } from '@/components/ui';
 import { api, type StockRow } from '@/lib/api';
 import { errorText, useSession } from '@/lib/session';
-import { colors, radius, space, type } from '@/lib/theme';
+import { colors, font, radius, space, type } from '@/lib/theme';
 import { useLoad, useScreenContext } from '@/lib/useLoad';
 
 export default function Stock() {
-  const { t, refresh } = useSession();
+  const { t, refresh, garage } = useSession();
   const { takePhoto } = useCommand();
   useScreenContext('stock');
   const list = useLoad(() => api.stock());
-  const [edit, setEdit] = useState<StockRow | null>(null);
-  const [form, setForm] = useState({ qty: '', sellPrice: '', buyPrice: '', aliases: '' });
+  // edit: an existing item; 'new': the manual add form; null: closed.
+  const [edit, setEdit] = useState<StockRow | 'new' | null>(null);
+  const [form, setForm] = useState({ name: '', qty: '', sellPrice: '', buyPrice: '', aliases: '', gstRate: '', hsn: '' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const open = (r: StockRow) => {
     setEdit(r);
     setErr(null);
-    setForm({ qty: String(r.qty), sellPrice: String(r.sellPrice), buyPrice: String(r.buyPrice), aliases: r.aliases.join(', ') });
+    setForm({ name: r.name, qty: String(r.qty), sellPrice: String(r.sellPrice), buyPrice: String(r.buyPrice), aliases: r.aliases.join(', '), gstRate: String(r.gstRate), hsn: r.hsn ?? '' });
   };
+
+  const openNew = () => {
+    setEdit('new');
+    setErr(null);
+    setForm({ name: '', qty: '1', sellPrice: '', buyPrice: '', aliases: '', gstRate: '', hsn: '' });
+  };
+
+  const isNew = edit === 'new';
+  // Adding a name that is already in stock adds to its quantity (same as a supplier bill).
+  const existing = isNew && form.name.trim() ? list.data?.find((r) => r.name.toLowerCase() === form.name.trim().toLowerCase()) : undefined;
+  const num = (v: string) => (v.trim() ? Math.round(Number(v) || 0) : null);
 
   const save = async () => {
     if (!edit) return;
     setBusy(true);
+    setErr(null);
+    const aliases = form.aliases.split(',').map((a) => a.trim()).filter(Boolean);
+    const gst = garage?.gstin ? { gstRate: Math.min(40, Math.round(Number(form.gstRate) || 0)), hsn: form.hsn.trim() || null } : {};
     try {
-      await api.updateStock(edit.id, {
-        qty: Number(form.qty) || 0,
-        sellPrice: Math.round(Number(form.sellPrice) || 0),
-        buyPrice: Math.round(Number(form.buyPrice) || 0),
-        aliases: form.aliases.split(',').map((a) => a.trim()).filter(Boolean),
-      });
+      if (edit === 'new') {
+        const { id } = await api.addStock({
+          name: form.name.trim(),
+          qty: Number(form.qty.replace(',', '.')) || 0,
+          buyPrice: num(form.buyPrice),
+          sellPrice: num(form.sellPrice),
+          aliases,
+        });
+        if (garage?.gstin && (form.gstRate.trim() || form.hsn.trim())) await api.updateStock(id, gst);
+      } else {
+        await api.updateStock(edit.id, {
+          name: form.name.trim() || edit.name,
+          qty: Number(form.qty.replace(',', '.')) || 0,
+          sellPrice: Math.round(Number(form.sellPrice) || 0),
+          buyPrice: Math.round(Number(form.buyPrice) || 0),
+          aliases,
+          ...gst,
+        });
+      }
       setEdit(null);
       refresh();
     } catch (e) {
@@ -51,7 +79,13 @@ export default function Stock() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Header title={t('stock')} subtitle={lowCount ? `${lowCount} ${t('lowStock')}` : undefined}>
-        <Button title={t('addStockPhoto')} icon="camera" variant="accent" onPress={takePhoto} />
+        <View style={{ gap: space.sm }}>
+          <Text style={styles.headLabel}>{t('addStockPhoto')}</Text>
+          <View style={{ flexDirection: 'row', gap: space.md }}>
+            <Button title={t('camera2')} icon="camera" variant="accent" onPress={() => void takePhoto('camera')} style={{ flex: 1 }} />
+            <Button title={t('gallery')} icon="images" variant="accent" onPress={() => void takePhoto('gallery')} style={{ flex: 1 }} />
+          </View>
+        </View>
       </Header>
       {list.error && list.data == null ? <View style={{ padding: space.lg }}><ErrorBanner text={list.error} onRetry={list.reload} /></View> : null}
       {list.loading ? <Loading /> : null}
@@ -59,6 +93,9 @@ export default function Stock() {
         data={list.data ?? []}
         keyExtractor={(r) => r.id}
         contentContainerStyle={{ padding: space.lg, gap: space.sm, paddingBottom: 180 }}
+        ListHeaderComponent={
+          <Button title={t('addStockItem')} icon="add-circle-outline" variant="ghost" onPress={openNew} style={{ marginBottom: space.xs }} />
+        }
         renderItem={({ item }) => (
           <Card onPress={() => open(item)} style={styles.row}>
             <View style={[styles.qty, item.low && { backgroundColor: colors.redTint }]}>
@@ -73,25 +110,35 @@ export default function Stock() {
           </Card>
         )}
       />
-      <FormModal visible={!!edit} title={edit?.name ?? ''} onClose={() => setEdit(null)}>
+      <FormModal visible={!!edit} title={isNew ? t('newStockItem') : edit ? edit.name : ''} onClose={() => setEdit(null)}>
         {err ? <ErrorBanner text={err} /> : null}
+        <Field label={t('partName')} value={form.name} onChangeText={(v) => setForm({ ...form, name: v })} placeholder="Engine oil 1L" />
+        {existing ? <Text style={styles.note}>{t('stockExists')} ({existing.qty})</Text> : null}
         <View style={{ flexDirection: 'row', gap: space.md }}>
           <View style={{ flex: 1 }}><Field label={t('qty')} keyboardType="decimal-pad" value={form.qty} onChangeText={(v) => setForm({ ...form, qty: v })} /></View>
-          <View style={{ flex: 1 }}><Field label={`${t('rate')} (sell)`} keyboardType="number-pad" value={form.sellPrice} onChangeText={(v) => setForm({ ...form, sellPrice: v })} /></View>
-          <View style={{ flex: 1 }}><Field label="Buy" keyboardType="number-pad" value={form.buyPrice} onChangeText={(v) => setForm({ ...form, buyPrice: v })} /></View>
+          <View style={{ flex: 1 }}><Field label={t('sellPrice')} keyboardType="number-pad" value={form.sellPrice} onChangeText={(v) => setForm({ ...form, sellPrice: v })} /></View>
+          <View style={{ flex: 1 }}><Field label={t('buyPrice')} keyboardType="number-pad" value={form.buyPrice} onChangeText={(v) => setForm({ ...form, buyPrice: v })} /></View>
         </View>
-        <Field label="Aliases (bolne wale naam)" value={form.aliases} onChangeText={(v) => setForm({ ...form, aliases: v })} placeholder="patti, brake patti" />
-        <Button title={t('save')} icon="checkmark-circle" variant="accent" loading={busy} onPress={save} />
+        {garage?.gstin ? (
+          <View style={{ flexDirection: 'row', gap: space.md }}>
+            <View style={{ flex: 1 }}><Field label={t('gstRate')} keyboardType="number-pad" value={form.gstRate} onChangeText={(v) => setForm({ ...form, gstRate: v.replace(/\D/g, '') })} placeholder="18" /></View>
+            <View style={{ flex: 1.6 }}><Field label={t('hsn')} keyboardType="number-pad" value={form.hsn} onChangeText={(v) => setForm({ ...form, hsn: v.replace(/\D/g, '') })} placeholder="8708" /></View>
+          </View>
+        ) : null}
+        <Field label={t('aliasesLabel')} value={form.aliases} onChangeText={(v) => setForm({ ...form, aliases: v })} placeholder="patti, brake patti" />
+        <Button title={isNew ? t('add') : t('save')} icon="checkmark-circle" variant="accent" loading={busy} disabled={!form.name.trim()} onPress={save} />
       </FormModal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  headLabel: { fontSize: type.small, ...font.bold, color: 'rgba(255,255,255,0.75)' },
+  note: { fontSize: type.small, color: colors.amberDark, ...font.bold, marginTop: -space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
   qty: { minWidth: 48, height: 48, borderRadius: radius.sm, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  qtyText: { fontSize: type.bodyLg, fontWeight: '800', color: colors.text, fontVariant: ['tabular-nums'] },
-  name: { fontSize: type.bodyLg, fontWeight: '700', color: colors.text },
+  qtyText: { fontSize: type.bodyLg, ...font.heavy, color: colors.text, fontVariant: ['tabular-nums'] },
+  name: { fontSize: type.bodyLg, ...font.bold, color: colors.text },
   aliases: { fontSize: type.small, color: colors.textFaint },
-  price: { fontSize: type.bodyLg, fontWeight: '800', color: colors.text, fontVariant: ['tabular-nums'] },
+  price: { fontSize: type.bodyLg, ...font.heavy, color: colors.text, fontVariant: ['tabular-nums'] },
 });

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import type { JobSummary } from '@gng/shared';
-import { statusColor, colors, space, type } from '@/lib/theme';
+import { colors, font, space, statusColor, type } from '@/lib/theme';
 import { Card, Money, PlateChip, StatusChip } from './ui';
 
 export function JobCard({ job }: { job: JobSummary }) {
@@ -17,7 +17,7 @@ export function JobCard({ job }: { job: JobSummary }) {
         </View>
         <Text style={styles.vehicle} numberOfLines={1}>
           {job.vehicleLabel}
-          {job.customerName ? <Text style={styles.customer}>  ·  {job.customerName}</Text> : null}
+          {job.customerName ? <Text style={styles.customer}>{'\u2002·\u2002'}{job.customerName}</Text> : null}
         </Text>
         <View style={styles.bottom}>
           <StatusChip status={job.status} />
@@ -35,9 +35,9 @@ const styles = StyleSheet.create({
   card: { flexDirection: 'row', gap: space.md, paddingLeft: space.md, overflow: 'hidden' },
   stripe: { width: 5, borderRadius: 3, marginVertical: -4 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  number: { color: colors.textFaint, fontWeight: '700', fontSize: type.small },
-  vehicle: { fontSize: type.bodyLg, fontWeight: '700', color: colors.text },
-  customer: { fontWeight: '500', color: colors.textSoft },
+  number: { color: colors.textFaint, ...font.bold, fontSize: type.small },
+  vehicle: { fontSize: type.bodyLg, ...font.bold, color: colors.text },
+  customer: { ...font.medium, color: colors.textSoft },
   bottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   amount: { flexDirection: 'row', alignItems: 'center', gap: 4 },
 });

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, radius, shadow, space, type } from '@/lib/theme';
+import { colors, font, radius, shadow, space, type } from '@/lib/theme';
 
 export function Toast({ text, kind }: { text: string; kind: 'ok' | 'error' }) {
   const insets = useSafeAreaInsets();
@@ -27,5 +27,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     ...shadow,
   },
-  text: { color: colors.white, fontSize: type.body, fontWeight: '700', flexShrink: 1 },
+  text: { color: colors.white, fontSize: type.body, ...font.bold, flexShrink: 1 },
 });

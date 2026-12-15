@@ -13,6 +13,9 @@ import { authRoutes } from './routes/auth.js';
 import { garageRoutes } from './routes/garage.js';
 import { aiRoutes } from './routes/ai.js';
 import { publicRoutes } from './routes/public.js';
+import { mediaRoutes } from './routes/media.js';
+import { adminRoutes } from './routes/admin.js';
+import { DISABLED_MESSAGE, isGarageDisabled } from './garageStatus.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The website lives in /frontend at the repo root; the API serves it as static files. */
@@ -32,7 +35,8 @@ declare module 'fastify' {
 }
 
 export async function buildServer() {
-  const app = Fastify({ logger: { level: 'info' }, bodyLimit: 2 * 1024 * 1024 });
+  // trustProxy: nginx in front sets X-Forwarded-Proto/Host, used for links sent to customers.
+  const app = Fastify({ logger: { level: 'info' }, bodyLimit: 2 * 1024 * 1024, trustProxy: true });
 
   await app.register(cors, { origin: true });
   await app.register(jwt, { secret: env.jwtSecret, sign: { expiresIn: '180d' } });
@@ -42,8 +46,9 @@ export async function buildServer() {
     try {
       await req.jwtVerify();
     } catch {
-      reply.code(401).send({ error: 'Please log in again' });
+      return reply.code(401).send({ error: 'Please log in again' });
     }
+    if (await isGarageDisabled(req.user.garageId)) return reply.code(403).send({ error: DISABLED_MESSAGE });
   });
 
   app.setErrorHandler((err, _req, reply) => {
@@ -62,9 +67,11 @@ export async function buildServer() {
     async (api) => {
       api.get('/health', async () => ({ ok: true }));
       await api.register(publicRoutes);
+      await api.register(mediaRoutes);
       await api.register(authRoutes);
       await api.register(garageRoutes);
       await api.register(aiRoutes);
+      await api.register(adminRoutes);
     },
     { prefix: '/api' },
   );

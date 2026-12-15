@@ -7,7 +7,13 @@ import type {
   ApplyResponse,
   Customer,
   DaySummary,
+  Expense,
   JobDetail,
+  JobPhoto,
+  Period,
+  PeriodSummary,
+  PhotoTag,
+  ReminderRow,
   JobStatus,
   JobSummary,
   Language,
@@ -133,7 +139,29 @@ async function request<T>(method: string, path: string, body?: unknown, isForm =
   }
 }
 
-export type Garage = { id: string; name: string; phone: string; address: string | null; gstin: string | null; language: Language };
+export type Garage = {
+  id: string;
+  name: string;
+  phone: string;
+  address: string | null;
+  gstin: string | null;
+  /** Signed link under /api, or null. Use fileUrl() to show it. */
+  logoUrl: string | null;
+  labourGstRate: number;
+  language: Language;
+};
+
+/** Full address of a signed server link such as a photo or PDF ("/api/..."). */
+export function fileUrl(path: string) {
+  return `${resolveBaseUrl()}${path}`;
+}
+
+/** Upload one image as multipart form data. */
+async function uploadImage<T>(path: string, uri: string) {
+  const form = new FormData();
+  form.append('file', new File(uri));
+  return request<T>('POST', path, form, true);
+}
 export type User = { id: string; phone: string; name: string | null; role: string };
 export type LoginResponse =
   | { needsSignup: true }
@@ -156,6 +184,8 @@ export type StockRow = {
   qty: number;
   buyPrice: number;
   sellPrice: number;
+  gstRate: number;
+  hsn: string | null;
   low: boolean;
 };
 
@@ -163,10 +193,26 @@ export const api = {
   login: (body: { phone: string; name?: string; garageName?: string; language?: Language }) =>
     request<LoginResponse>('POST', '/auth/login', body),
   me: () => request<{ user: User; garage: Garage }>('GET', '/me'),
-  updateGarage: (body: Partial<Pick<Garage, 'name' | 'address' | 'gstin' | 'language'>> & { ownerName?: string }) =>
+  updateGarage: (body: Partial<Pick<Garage, 'name' | 'address' | 'gstin' | 'language' | 'labourGstRate'>> & { ownerName?: string }) =>
     request<{ garage: Garage }>('PATCH', '/garage', body),
+  uploadLogo: (uri: string) => uploadImage<{ garage: Garage }>('/garage/logo', uri),
+  deleteLogo: () => request<{ garage: Garage }>('DELETE', '/garage/logo'),
 
   today: () => request<DaySummary>('GET', '/summary/today'),
+  summary: (period: Period) => request<PeriodSummary>('GET', `/summary?period=${period}`),
+  expenses: (period: Period) => request<Expense[]>('GET', `/expenses?period=${period}`),
+  addExpense: (amount: number, note: string | null) => request<Expense>('POST', '/expenses', { amount, note }),
+  deleteExpense: (id: string) => request<{ ok: true }>('DELETE', `/expenses/${id}`),
+
+  reminders: () => request<ReminderRow[]>('GET', '/reminders'),
+  reminderShare: (id: string) => request<{ text: string; phone: string | null }>('GET', `/reminders/${id}/share`),
+  reminderSent: (id: string) => request<{ ok: true }>('POST', `/reminders/${id}/sent`),
+  reminderDone: (id: string) => request<{ ok: true }>('POST', `/reminders/${id}/done`),
+  setVehicleReminder: (vehicleId: string, body: { months: number | null; km: number | null }) =>
+    request<{ ok: true }>('POST', `/vehicles/${vehicleId}/reminder`, body),
+
+  uploadJobPhoto: (jobId: string, uri: string, tag: PhotoTag) => uploadImage<JobPhoto>(`/jobs/${jobId}/photos?tag=${tag}`, uri),
+  deleteJobPhoto: (jobId: string, photoId: string) => request<JobDetail>('DELETE', `/jobs/${jobId}/photos/${photoId}`),
   jobs: (open = true) => request<JobSummary[]>('GET', `/jobs${open ? '?open=1' : ''}`),
   job: (id: string) => request<JobDetail>('GET', `/jobs/${id}`),
   createJob: (body: { plate: string; customerName?: string; customerPhone?: string; make?: string; model?: string; km?: number; complaints?: string[] }) =>
@@ -183,7 +229,10 @@ export const api = {
 
   vehicles: (q: string) => request<VehicleRow[]>('GET', `/vehicles?q=${encodeURIComponent(q)}`),
   vehicle: (id: string) =>
-    request<{ vehicle: VehicleRow & { customerId: string | null }; customer: Customer | null; jobs: JobSummary[] }>('GET', `/vehicles/${id}`),
+    request<{ vehicle: VehicleRow & { customerId: string | null }; customer: Customer | null; jobs: JobSummary[]; reminder: ReminderRow | null }>(
+      'GET',
+      `/vehicles/${id}`,
+    ),
   newJobForVehicle: (id: string) => request<JobDetail>('POST', `/vehicles/${id}/jobs`),
 
   udhaarList: () => request<Customer[]>('GET', '/customers/udhaar'),
@@ -191,14 +240,16 @@ export const api = {
     request<Customer>('POST', `/customers/${customerId}/payments`, { amount, mode }),
 
   stock: () => request<StockRow[]>('GET', '/stock'),
-  updateStock: (id: string, body: Partial<Pick<StockRow, 'qty' | 'sellPrice' | 'buyPrice' | 'name' | 'aliases'>>) =>
+  addStock: (body: { name: string; qty: number; buyPrice: number | null; sellPrice: number | null; aliases: string[] }) =>
+    request<{ id: string }>('POST', '/stock', body),
+  updateStock: (id: string, body: Partial<Pick<StockRow, 'qty' | 'sellPrice' | 'buyPrice' | 'name' | 'aliases' | 'gstRate' | 'hsn'>> & { lowStockAt?: number }) =>
     request<{ ok: true }>('PATCH', `/stock/${id}`, body),
 
   /** Upload a voice clip or photo; returns what the AI understood (nothing saved yet). */
   understand: async (
     file: { uri: string; mimeType: string; name: string },
     kind: 'voice' | 'photo',
-    opts: { jobId?: string | null; screen: string },
+    opts: { jobId?: string | null; screen: string; hint?: string },
   ) => {
     // SDK 58: pass an expo-file-system File (Blob), not RN's { uri, name, type }.
     const upload = new File(file.uri);
@@ -206,6 +257,7 @@ export const api = {
     form.append('file', upload);
     const qs = new URLSearchParams({ kind, screen: opts.screen });
     if (opts.jobId) qs.set('jobId', opts.jobId);
+    if (opts.hint) qs.set('hint', opts.hint.slice(0, 800));
     console.log('[GNG AI] understand upload', {
       kind,
       name: file.name,
@@ -242,6 +294,15 @@ export const api = {
       throw e;
     }
   },
+  /** Send the words the phone's live speech recogniser heard (when no audio file is available). */
+  understandText: (text: string, opts: { jobId?: string | null; screen: string }) =>
+    request<{ commandId: string; result: AiResult }>('POST', '/ai/understand-text', {
+      text,
+      jobId: opts.jobId ?? null,
+      screen: opts.screen,
+    }),
+  addItems: (jobId: string, items: AiResult['items']) =>
+    request<JobDetail>('POST', `/jobs/${jobId}/items`, { items }),
   apply: async (body: { commandId?: string; result: AiResult; jobId?: string | null }) => {
     console.log('[GNG AI] apply start', {
       commandId: body.commandId ?? null,

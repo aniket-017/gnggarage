@@ -1,27 +1,35 @@
 import { Stack } from 'expo-router';
+import { useFonts } from 'expo-font';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, View } from 'react-native';
+import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { CommandProvider } from '@/components/command';
 import { SessionProvider, useSession } from '@/lib/session';
-import { colors } from '@/lib/theme';
+import { colors, font, fontFiles } from '@/lib/theme';
+
+// Keep the logo splash on screen until the saved login has been checked,
+// so the app opens straight onto the right screen with no flash.
+SplashScreen.preventAutoHideAsync().catch(() => {});
+SplashScreen.setOptions({ duration: 300, fade: true });
 
 function RootStack() {
   const { ready, signedIn } = useSession();
-  if (!ready) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.navy }}>
-        <ActivityIndicator color={colors.amber} size="large" />
-      </View>
-    );
-  }
+  // Brand font for headings and amounts. If it fails to load, the system font is used.
+  const [fontsLoaded, fontError] = useFonts(fontFiles);
+  const fontsDone = fontsLoaded || !!fontError;
+  useEffect(() => {
+    if (ready && fontsDone) SplashScreen.hideAsync().catch(() => {});
+  }, [ready, fontsDone]);
+  if (!ready || !fontsDone) return null; // the splash screen is still showing
   return (
     <CommandProvider>
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: colors.navy },
           headerTintColor: colors.white,
-          headerTitleStyle: { fontWeight: '800' },
+          headerTitleStyle: { ...font.heavy, fontSize: 20 },
+          headerShadowVisible: false,
           contentStyle: { backgroundColor: colors.bg },
         }}
       >
@@ -34,6 +42,7 @@ function RootStack() {
           <Stack.Screen name="vehicle/[id]" options={{ title: '' }} />
           <Stack.Screen name="new-job" options={{ title: '', presentation: 'modal' }} />
           <Stack.Screen name="settings" options={{ title: '' }} />
+          <Stack.Screen name="reminders" options={{ title: '' }} />
         </Stack.Protected>
       </Stack>
     </CommandProvider>

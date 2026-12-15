@@ -70,6 +70,7 @@ jobs:
             --exclude 'apps/mobile/ios/' \
             --exclude '.expo/' \
             --exclude '_to_delete/' \
+            --exclude 'data/' \
             --exclude '.agents/' \
             --exclude '*.log' \
             ./ "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/"
@@ -132,22 +133,49 @@ jobs:
               exit 1
             fi
 
-            if [ ! -f node_modules/tsx/dist/cli.mjs ]; then
+            if [ ! -f /home/admin/gnggarage/node_modules/tsx/dist/cli.mjs ]; then
               echo "Missing node_modules/tsx — npm ci did not install deps correctly"
-              ls -la node_modules | head
+              ls -la node_modules | head || true
+              exit 1
+            fi
+            if [ ! -f /home/admin/gnggarage/ecosystem.config.cjs ]; then
+              echo "Missing ecosystem.config.cjs at repo root"
               exit 1
             fi
 
             echo "==> PM2 ($(pm2 -v))"
-            if pm2 describe gnggarage-api >/dev/null 2>&1; then
+            # Avoid `set -e` + failing `pm2 describe` quirks under non-interactive SSH.
+            set +e
+            pm2 describe gnggarage-api >/tmp/gnggarage-pm2-describe.log 2>&1
+            desc_ec=$?
+            set -e
+
+            set +e
+            if [ "$desc_ec" -eq 0 ]; then
               echo "gnggarage-api already present — restarting"
-              pm2 restart gnggarage-api --update-env
+              pm2_out=$(pm2 restart gnggarage-api --update-env 2>&1)
+              pm2_ec=$?
             else
               echo "gnggarage-api not found — starting fresh"
-              pm2 start ecosystem.config.cjs
+              pm2_out=$(pm2 start /home/admin/gnggarage/ecosystem.config.cjs 2>&1)
+              pm2_ec=$?
             fi
+            set -e
+            printf '%s\n' "$pm2_out"
+
+            if [ "$pm2_ec" -ne 0 ]; then
+              echo "PM2 failed with exit $pm2_ec"
+              echo "--- pm2 describe log ---"
+              cat /tmp/gnggarage-pm2-describe.log || true
+              echo "--- pm2 list ---"
+              pm2 list || true
+              echo "--- recent logs ---"
+              pm2 logs gnggarage-api --lines 80 --nostream || true
+              exit "$pm2_ec"
+            fi
+
             pm2 save
-            pm2 status gnggarage-api
+            pm2 list
 
             sleep 3
             echo "==> Health check"

@@ -1,13 +1,13 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, KeyboardAvoidingView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isValidIndianMobile, type Language } from '@gng/shared';
+import { KeyboardAwareScroll, useKeyboardHeight } from '@/components/KeyboardAware';
 import { Button, ErrorBanner, Field, Segmented } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dictionaries, languageNames } from '@/lib/i18n';
 import { errorText, useSession } from '@/lib/session';
-import { colors, radius, space, type } from '@/lib/theme';
+import { colors, font, radius, space, type } from '@/lib/theme';
 
 /**
  * Version 1: mobile number only, no OTP.
@@ -16,6 +16,7 @@ import { colors, radius, space, type } from '@/lib/theme';
 export default function Login() {
   const { signIn, lang, setLang } = useSession();
   const insets = useSafeAreaInsets();
+  const keyboardOpen = useKeyboardHeight() > 0;
   const t = (k: keyof (typeof dictionaries)['en']) => dictionaries[lang][k];
   const [phone, setPhone] = useState('');
   const [step, setStep] = useState<'phone' | 'signup'>('phone');
@@ -47,15 +48,25 @@ export default function Login() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.navy }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={[styles.wrap, { paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.xl }]} keyboardShouldPersistTaps="handled">
-        <View style={styles.brand}>
-          <View style={styles.logo}>
-            <Ionicons name="construct" size={36} color={colors.navy} />
-          </View>
-          <Text style={styles.appName}>{t('appName')}</Text>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.navy }} behavior="padding">
+      <KeyboardAwareScroll
+        contentContainerStyle={[
+          styles.wrap,
+          keyboardOpen
+            ? { justifyContent: 'flex-end', paddingTop: insets.top + space.lg, paddingBottom: space.lg }
+            : { paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.xl },
+        ]}
+      >
+        {/* While typing, hide the big logo so the number and the Continue button both fit above the keyboard. */}
+        {!keyboardOpen ? <View style={styles.brand}>
+          <Image
+            source={require('../../assets/logo.png')}
+            style={styles.logo}
+            resizeMode="contain"
+            accessibilityLabel={t('appName')}
+          />
           <Text style={styles.tagline}>{t('tagline')}</Text>
-        </View>
+        </View> : null}
 
         <View style={styles.card}>
           <Text style={styles.label}>{t('language')}</Text>
@@ -77,7 +88,7 @@ export default function Login() {
             keyboardType="phone-pad"
             maxLength={14}
             placeholder="98765 43210"
-            style={{ fontSize: 24, fontWeight: '800', letterSpacing: 1.5 }}
+            style={{ fontSize: 24, ...font.heavy, letterSpacing: 1.5 }}
             autoFocus
           />
 
@@ -99,7 +110,7 @@ export default function Login() {
             style={{ minHeight: 60 }}
           />
         </View>
-      </ScrollView>
+      </KeyboardAwareScroll>
     </KeyboardAvoidingView>
   );
 }
@@ -107,10 +118,9 @@ export default function Login() {
 const styles = StyleSheet.create({
   wrap: { flexGrow: 1, padding: space.xl, gap: space.xl, justifyContent: 'center' },
   brand: { alignItems: 'center', gap: space.sm },
-  logo: { width: 76, height: 76, borderRadius: 24, backgroundColor: colors.amber, alignItems: 'center', justifyContent: 'center', marginBottom: space.sm },
-  appName: { color: colors.white, fontSize: type.hero, fontWeight: '900' },
+  logo: { width: 240, height: 169, marginBottom: space.xs },
   tagline: { color: '#B8C2D3', fontSize: type.body, textAlign: 'center' },
   card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: space.xl, gap: space.lg },
-  label: { fontSize: type.small, fontWeight: '700', color: colors.textSoft, textTransform: 'uppercase', letterSpacing: 0.5 },
-  signupTitle: { fontSize: type.bodyLg, fontWeight: '800', color: colors.text, marginTop: space.sm },
+  label: { fontSize: type.small, ...font.bold, color: colors.textSoft, textTransform: 'uppercase', letterSpacing: 0.5 },
+  signupTitle: { fontSize: type.bodyLg, ...font.heavy, color: colors.text, marginTop: space.sm },
 });

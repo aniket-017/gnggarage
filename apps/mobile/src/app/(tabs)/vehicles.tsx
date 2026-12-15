@@ -7,7 +7,7 @@ import { useCommand } from '@/components/command';
 import { Button, Card, Empty, ErrorBanner, Loading, PlateChip } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
-import { colors, radius, space, touch, type } from '@/lib/theme';
+import { colors, font, radius, space, touch, type } from '@/lib/theme';
 import { useLoad, useScreenContext } from '@/lib/useLoad';
 
 export default function Vehicles() {
@@ -36,7 +36,7 @@ export default function Vehicles() {
             style={styles.searchInput}
           />
         </View>
-        <Button title={t('photoPlate')} icon="camera" variant="accent" onPress={takePhoto} />
+        <Button title={t('photoPlate')} icon="camera" variant="accent" onPress={() => void takePhoto()} />
       </Header>
       {list.error && list.data == null ? <View style={{ padding: space.lg }}><ErrorBanner text={list.error} onRetry={list.reload} /></View> : null}
       {list.loading ? <Loading /> : null}
@@ -69,6 +69,6 @@ const styles = StyleSheet.create({
   search: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: colors.white, borderRadius: radius.md, paddingHorizontal: space.md, minHeight: touch.min },
   searchInput: { flex: 1, fontSize: type.bodyLg, color: colors.text, minHeight: touch.min },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  vehicle: { fontSize: type.bodyLg, fontWeight: '700', color: colors.text },
+  vehicle: { fontSize: type.bodyLg, ...font.bold, color: colors.text },
   customer: { fontSize: type.body, color: colors.textSoft },
 });

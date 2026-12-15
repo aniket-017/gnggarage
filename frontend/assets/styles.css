@@ -84,6 +84,12 @@ p { margin: 0; }
 .plate--logo:hover { color: var(--navy); }
 .plate--logo small { font-weight: 600; font-stretch: 100%; letter-spacing: 0; margin-left: 0.4em; font-size: 0.7em; color: var(--soft); }
 
+/* ---------- Logo ---------- */
+
+.logo-link { display: inline-flex; align-items: center; text-decoration: none; }
+.logo-link img { display: block; height: 76px; width: auto; }
+.logo-link--foot img { height: 96px; }
+
 /* ---------- Buttons ---------- */
 
 .btn {
@@ -111,7 +117,7 @@ p { margin: 0; }
 /* ---------- Site header ---------- */
 
 .site-head { background: var(--navy); color: var(--white); }
-.site-head .wrap { display: flex; align-items: center; gap: 1.5rem; min-height: 76px; }
+.site-head .wrap { display: flex; align-items: center; gap: 1.5rem; min-height: 92px; }
 .site-head nav { display: flex; gap: 1.5rem; margin-left: auto; align-items: center; }
 .site-head nav a { text-decoration: none; font-weight: 600; color: #c9d1de; }
 .site-head nav a:hover { color: var(--amber); }

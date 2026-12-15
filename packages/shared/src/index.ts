@@ -117,6 +117,8 @@ export const AiResult = z.object({
   uncertain: z.array(z.string()).default([]),
   /** Short reply to say back to the mechanic, in his language. */
   reply: z.string().default(''),
+  /** The reply written for text-to-speech (Devanagari for Hindi/Marathi, amounts in words). */
+  speak: z.string().default(''),
 });
 export type AiResult = z.infer<typeof AiResult>;
 
@@ -179,6 +181,65 @@ export type JobDetail = {
   items: JobItem[];
   invoice: { id: string; number: string; total: number; paid: number } | null;
   totals: { parts: number; labour: number; gst: number; total: number };
+  photos: JobPhoto[];
+  /** Links (under /api) to the estimate and bill PDFs; bill is null until the bill is made. */
+  pdf: { estimate: string; bill: string | null };
+};
+
+export const PHOTO_TAGS = ['before', 'damage', 'after'] as const;
+export const PhotoTag = z.enum(PHOTO_TAGS);
+export type PhotoTag = z.infer<typeof PhotoTag>;
+
+export type JobPhoto = {
+  id: string;
+  tag: PhotoTag;
+  /** Signed link under /api; prefix with the server address. */
+  url: string;
+  createdAt: string;
+};
+
+export const PERIODS = ['today', 'week', 'month'] as const;
+export const Period = z.enum(PERIODS);
+export type Period = z.infer<typeof Period>;
+
+/** Hisaab for today, this week (from Monday) or this month, in India time. */
+export type PeriodSummary = {
+  period: Period;
+  from: string;
+  /** Money that came in: bill payments and udhaar paid back. */
+  collected: number;
+  byMode: { cash: number; upi: number; card: number };
+  /** Part of `collected` that was old udhaar paid back. */
+  udhaarReceived: number;
+  billed: number;
+  billsCount: number;
+  expenses: number;
+  newUdhaar: number;
+  /** collected − expenses */
+  net: number;
+  totalUdhaar: number;
+  /** One entry per day of the period, oldest first (empty for today). */
+  days: { date: string; collected: number; expenses: number }[];
+};
+
+export type Expense = { id: string; amount: number; note: string | null; createdAt: string };
+
+export type ReminderRow = {
+  id: string;
+  vehicleId: string;
+  plate: string;
+  vehicleLabel: string;
+  customer: { id: string; name: string; phone: string | null } | null;
+  dueDate: string | null;
+  dueKm: number | null;
+  lastKm: number | null;
+  /** Estimated km today, from the vehicle's past visits. */
+  estKm: number | null;
+  /** Earliest of the date and the day the km is likely reached. */
+  dueOn: string;
+  /** overdue: past dueOn; due: within 7 days; upcoming: later. */
+  state: 'overdue' | 'due' | 'upcoming';
+  sentAt: string | null;
 };
 
 export type DaySummary = {
@@ -198,6 +259,8 @@ export type ApplyResponse = {
   jobId?: string;
   vehicleId?: string;
   summary?: DaySummary;
+  /** Text for the voice when the numbers come from the server (bill, payment, summary). */
+  speak?: string;
 };
 
 /** Money: everything is stored in whole rupees (integers). */

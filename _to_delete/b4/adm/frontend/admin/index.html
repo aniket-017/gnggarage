@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin | GNG Garage</title>
+  <meta name="theme-color" content="#0E1A2B">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/anek-latin-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/fonts/fonts.css">
+  <link rel="stylesheet" href="/admin/admin.css?v=1">
+</head>
+<body>
+  <!-- Login -->
+  <main id="login" class="login" hidden>
+    <form id="login-form" class="login-card" autocomplete="off">
+      <img src="/assets/logo-240.webp" alt="GNG Garage" width="120" height="85" class="login-logo">
+      <h1>Admin</h1>
+      <label for="pw">Password</label>
+      <input id="pw" name="password" type="password" required autocomplete="current-password">
+      <p id="login-error" class="error" role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary">Sign in</button>
+    </form>
+  </main>
+
+  <!-- App -->
+  <div id="app" class="shell" hidden>
+    <aside class="side">
+      <a class="brand" href="/" title="Website">
+        <img src="/assets/logo-240.webp" alt="GNG Garage" width="64" height="45">
+        <span>Admin</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="#overview" data-view="overview">Overview</a>
+        <a href="#garages" data-view="garages">Garages</a>
+        <a href="#ai" data-view="ai">AI commands</a>
+        <a href="#leads" data-view="leads">Leads <span id="leads-badge" class="badge" hidden></span></a>
+      </nav>
+      <button id="logout" class="link-btn" type="button">Sign out</button>
+    </aside>
+
+    <main class="main">
+      <header class="top">
+        <h1 id="view-title">Overview</h1>
+        <div class="top-right">
+          <span id="updated" class="muted"></span>
+          <button id="refresh" class="btn btn-quiet" type="button">Refresh</button>
+        </div>
+      </header>
+
+      <p id="main-error" class="error banner" role="alert" hidden></p>
+
+      <!-- Overview -->
+      <section id="view-overview" class="view" hidden>
+        <div class="kpis" id="kpis"></div>
+        <div class="grid-2">
+          <article class="panel">
+            <h2>Job cards opened per day</h2>
+            <p class="sub">Last 30 days, all garages</p>
+            <div class="chart" id="chart-jobs"></div>
+          </article>
+          <article class="panel">
+            <h2>AI commands per day</h2>
+            <p class="sub">Last 30 days · saved by the mechanic vs not saved</p>
+            <div class="legend">
+              <span><i style="background:var(--s1)"></i>Saved</span>
+              <span><i style="background:var(--s2)"></i>Not saved</span>
+            </div>
+            <div class="chart" id="chart-ai"></div>
+          </article>
+          <article class="panel">
+            <h2>New garages per day</h2>
+            <p class="sub">Last 30 days</p>
+            <div class="chart" id="chart-signups"></div>
+          </article>
+          <article class="panel">
+            <h2>What mechanics ask the AI</h2>
+            <p class="sub">Commands by intent, last 30 days</p>
+            <div id="intents" class="hbars"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Garages -->
+      <section id="view-garages" class="view" hidden>
+        <div class="toolbar">
+          <input id="garage-q" type="search" placeholder="Search name, phone or area" aria-label="Search garages">
+          <span id="garage-count" class="muted"></span>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="garage-table">
+            <thead>
+              <tr>
+                <th>Garage</th>
+                <th>Owner phone</th>
+                <th>Lang</th>
+                <th>Joined</th>
+                <th>Last active</th>
+                <th class="num">Jobs (30d)</th>
+                <th class="num">Billed</th>
+                <th class="num">AI (30d)</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- AI log -->
+      <section id="view-ai" class="view" hidden>
+        <div class="toolbar">
+          <label>Result
+            <select id="ai-status">
+              <option value="all">All</option>
+              <option value="saved">Saved</option>
+              <option value="not-saved">Not saved</option>
+              <option value="unknown">Not understood</option>
+            </select>
+          </label>
+          <label>Input
+            <select id="ai-kind">
+              <option value="all">All</option>
+              <option value="voice">Voice</option>
+              <option value="text">Live text</option>
+              <option value="photo">Photo</option>
+            </select>
+          </label>
+          <span id="ai-garage-filter" class="chip" hidden></span>
+          <span id="ai-count" class="muted"></span>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="ai-table">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Garage</th>
+                <th>Input</th>
+                <th>Intent</th>
+                <th>What was said</th>
+                <th>Result</th>
+                <th class="num">Time</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Leads -->
+      <section id="view-leads" class="view" hidden>
+        <div class="toolbar">
+          <div class="tabs" role="tablist" id="lead-tabs">
+            <button type="button" data-kind="all" aria-selected="true">All</button>
+            <button type="button" data-kind="pilot">Pilot</button>
+            <button type="button" data-kind="contact">Contact</button>
+            <button type="button" data-kind="deletion">Deletion</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="lead-table">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Type</th>
+                <th>Name</th>
+                <th>Phone</th>
+                <th>Garage · city</th>
+                <th>Message</th>
+                <th>Handled</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Garage detail drawer -->
+  <div id="drawer-backdrop" class="backdrop" hidden></div>
+  <aside id="drawer" class="drawer" aria-labelledby="d-name" hidden>
+    <button id="drawer-close" class="drawer-close" type="button" aria-label="Close">×</button>
+    <div id="drawer-body"></div>
+  </aside>
+
+  <div id="tip" class="tip" role="tooltip" hidden></div>
+
+  <script src="/admin/admin.js?v=1" defer></script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { ComponentProps, ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -14,7 +14,8 @@ import {
 import { rupees, type JobStatus } from '@gng/shared';
 import { useSession } from '@/lib/session';
 import { statusLabel } from '@/lib/i18n';
-import { colors, radius, shadow, space, statusColor, touch, type } from '@/lib/theme';
+import { cardShadow, colors, font, radius, space, statusColor, touch, type } from '@/lib/theme';
+import { useEnsureVisible } from './KeyboardAware';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -23,7 +24,7 @@ export function Card({ children, style, onPress }: { children: ReactNode; style?
     return (
       <Pressable
         onPress={onPress}
-        style={({ pressed }) => [styles.card, pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] }, style]}
+        style={({ pressed }) => [styles.card, pressed && { opacity: 0.92, transform: [{ scale: 0.985 }] }, style]}
       >
         {children}
       </Pressable>
@@ -54,8 +55,9 @@ export function Button({ title, onPress, icon, variant = 'primary', loading, dis
         styles.button,
         compact && { minHeight: 44, paddingHorizontal: space.md },
         { backgroundColor: v.bg, borderColor: v.border },
-        (disabled || loading) && { opacity: 0.5 },
-        pressed && { opacity: 0.8 },
+        variant === 'accent' || variant === 'primary' || variant === 'success' ? styles.buttonLift : null,
+        (disabled || loading) && { opacity: 0.45 },
+        pressed && { opacity: 0.88, transform: [{ scale: 0.98 }] },
         style,
       ]}
     >
@@ -93,8 +95,12 @@ export function StatusChip({ status }: { status: JobStatus }) {
 /** Indian number plate look: white plate, black border, bold letters. */
 export function PlateChip({ plate, large }: { plate: string; large?: boolean }) {
   return (
-    <View style={[styles.plate, large && { paddingHorizontal: 14, paddingVertical: 6 }]}>
-      <Text style={[styles.plateText, large && { fontSize: 22 }]}>{formatPlate(plate)}</Text>
+    <View style={styles.plate} accessibilityLabel={formatPlate(plate)}>
+      {/* Blue IND band, as on Indian high-security plates */}
+      <View style={[styles.plateBand, large && { width: 16 }]}>
+        <Text style={[styles.plateInd, large && { fontSize: 7 }]}>{'I\nN\nD'}</Text>
+      </View>
+      <Text style={[styles.plateText, large && { fontSize: 22, paddingHorizontal: 12, paddingVertical: 4 }]}>{formatPlate(plate)}</Text>
     </View>
   );
 }
@@ -106,7 +112,7 @@ export function formatPlate(p: string) {
 }
 
 export function Money({ value, style, size = type.amount }: { value: number; style?: StyleProp<any>; size?: number }) {
-  return <Text style={[{ fontSize: size, fontWeight: '800', color: colors.text, fontVariant: ['tabular-nums'] }, style]}>{rupees(value)}</Text>;
+  return <Text style={[{ fontSize: size, ...font.heavy, color: colors.text, fontVariant: ['tabular-nums'] }, style]}>{rupees(value)}</Text>;
 }
 
 export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
@@ -118,15 +124,52 @@ export function SectionTitle({ children, right }: { children: ReactNode; right?:
   );
 }
 
-export function Field({ label, warn, style, ...props }: TextInputProps & { label?: string; warn?: boolean }) {
+export function Field({ label, warn, style, onFocus, onBlur, ...props }: TextInputProps & { label?: string; warn?: boolean }) {
+  const ensureVisible = useEnsureVisible();
+  const [focused, setFocused] = useState(false);
   return (
     <View style={{ gap: 6 }}>
       {label ? <Text style={[styles.label, warn && { color: colors.amberDark }]}>{label}{warn ? '  ⚠' : ''}</Text> : null}
       <TextInput
         placeholderTextColor={colors.textFaint}
         {...props}
-        style={[styles.input, warn && { borderColor: colors.amber, backgroundColor: colors.amberTint }, style]}
+        onFocus={(e) => {
+          setFocused(true);
+          ensureVisible();
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          onBlur?.(e);
+        }}
+        style={[styles.input, focused && styles.inputFocus, warn && { borderColor: colors.amber, backgroundColor: colors.amberTint }, style]}
       />
+    </View>
+  );
+}
+
+/** A tappable settings-style row: icon, label, chevron. */
+export function ListRow({ icon, label, onPress, danger, last }: { icon: IconName; label: string; onPress: () => void; danger?: boolean; last?: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.listRow, !last && styles.listRowLine, pressed && { opacity: 0.7 }]}
+    >
+      <View style={[styles.listIcon, danger && { backgroundColor: colors.redTint }]}>
+        <Ionicons name={icon} size={19} color={danger ? colors.red : colors.navy} />
+      </View>
+      <Text style={[styles.listLabel, danger && { color: colors.red }]}>{label}</Text>
+      <Ionicons name="chevron-forward" size={18} color={colors.textFaint} />
+    </Pressable>
+  );
+}
+
+/** Small icon on a tinted circle, used on stat tiles. */
+export function IconChip({ icon, color, tint }: { icon: IconName; color: string; tint: string }) {
+  return (
+    <View style={[styles.iconChip, { backgroundColor: tint }]}>
+      <Ionicons name={icon} size={18} color={color} />
     </View>
   );
 }
@@ -177,7 +220,9 @@ export function Segmented<T extends string>({
           <Pressable
             key={o.value}
             onPress={() => onChange(o.value)}
-            style={[styles.segmentItem, on && { backgroundColor: colors.navy, borderColor: colors.navy }]}
+            style={[styles.segmentItem, on && styles.segmentOn]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: on }}
           >
             <Text style={[styles.segmentText, on && { color: colors.white }]}>{o.label}</Text>
           </Pressable>
@@ -192,8 +237,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     borderRadius: radius.lg,
     padding: space.lg,
-    ...shadow,
+    ...cardShadow,
   },
+  buttonLift: { shadowColor: '#0E1A2B', shadowOpacity: 0.16, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
   button: {
     minHeight: touch.min,
     borderRadius: radius.md,
@@ -204,7 +250,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: space.sm,
   },
-  buttonText: { fontSize: type.bodyLg, fontWeight: '700' },
+  buttonText: { fontSize: type.bodyLg, ...font.bold },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -215,20 +261,23 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  chipText: { fontSize: type.small, fontWeight: '700' },
+  chipText: { fontSize: type.small, ...font.bold },
   plate: {
     alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'stretch',
     borderWidth: 2,
     borderColor: colors.navy,
     borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+    overflow: 'hidden',
     backgroundColor: colors.white,
   },
-  plateText: { fontSize: 17, fontWeight: '800', letterSpacing: 1.2, color: colors.navy, fontVariant: ['tabular-nums'] },
+  plateBand: { width: 13, backgroundColor: '#1F4FA8', alignItems: 'center', justifyContent: 'center' },
+  plateInd: { color: colors.white, fontSize: 6, lineHeight: 7, ...font.heavy, textAlign: 'center' },
+  plateText: { fontSize: 17, ...font.heavy, letterSpacing: 1.2, color: colors.navy, fontVariant: ['tabular-nums'], paddingHorizontal: 9, paddingVertical: 2 },
   sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.xl, marginBottom: space.sm },
-  sectionTitle: { fontSize: type.bodyLg, fontWeight: '800', color: colors.text },
-  label: { fontSize: type.small, fontWeight: '700', color: colors.textSoft, textTransform: 'uppercase', letterSpacing: 0.5 },
+  sectionTitle: { fontSize: 20, ...font.heavy, color: colors.text },
+  label: { fontSize: 14, ...font.semibold, color: colors.textSoft },
   input: {
     minHeight: touch.min,
     borderWidth: 1.5,
@@ -239,6 +288,12 @@ const styles = StyleSheet.create({
     color: colors.text,
     backgroundColor: colors.white,
   },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56 },
+  listRowLine: { borderBottomWidth: 1, borderBottomColor: colors.border },
+  listIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
+  listLabel: { flex: 1, fontSize: type.body, ...font.semibold, color: colors.text },
+  iconChip: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  inputFocus: { borderColor: colors.navy, borderWidth: 2 },
   empty: { alignItems: 'center', padding: space.xxl, gap: space.md },
   emptyIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.amberTint, alignItems: 'center', justifyContent: 'center' },
   emptyText: { fontSize: type.body, color: colors.textSoft, textAlign: 'center', lineHeight: 24 },
@@ -251,16 +306,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     marginBottom: space.md,
   },
-  segment: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  // A track with the chosen option lifted out of it.
+  segment: { flexDirection: 'row', backgroundColor: '#E3E6EC', borderRadius: radius.md, padding: 4, gap: 4 },
   segmentItem: {
-    minHeight: 48,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
+    flex: 1,
+    minHeight: 46,
+    paddingHorizontal: space.sm,
+    borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  segmentText: { fontSize: type.body, fontWeight: '700', color: colors.text },
+  segmentOn: { backgroundColor: colors.navy, ...cardShadow },
+  segmentText: { fontSize: type.body, ...font.bold, color: colors.textSoft, textAlign: 'center' },
 });

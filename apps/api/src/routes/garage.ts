@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, desc, eq, gt } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt } from 'drizzle-orm';
 import { z } from 'zod';
-import { AiItem, JobStatus, PaymentMode, VehicleType, rupees } from '@gng/shared';
+import { AiItem, JobStatus, PaymentMode, Period, PhotoTag, VehicleType, rupees } from '@gng/shared';
 import { db, schema as s } from '../db/index.js';
 import {
   HttpError,
@@ -13,13 +13,19 @@ import {
   findOrCreateVehicle,
   getJobDetail,
   getJobOrThrow,
+  listExpenses,
   listJobs,
+  listReminders,
   makeBill,
+  periodSummary,
   recordUdhaarPayment,
   searchVehicles,
   setJobStatus,
+  setReminder,
   touchJob,
 } from '../services.js';
+import { fileLink, imageExt, removeFile, saveFile } from '../files.js';
+import { publicBase } from './media.js';
 
 const Id = z.object({ id: z.string().uuid() });
 
@@ -29,6 +35,93 @@ export async function garageRoutes(app: FastifyInstance) {
   /* ----- Today ----- */
 
   app.get('/summary/today', async (req) => daySummary(db, req.user.garageId));
+
+  /* ----- Hisaab: today / week / month ----- */
+
+  app.get('/summary', async (req) => {
+    const { period } = z.object({ period: Period.default('today') }).parse(req.query);
+    return periodSummary(db, req.user.garageId, period);
+  });
+
+  app.get('/expenses', async (req) => {
+    const { period } = z.object({ period: Period.default('month') }).parse(req.query);
+    return listExpenses(db, req.user.garageId, period);
+  });
+
+  app.post('/expenses', async (req) => {
+    const b = z.object({ amount: z.number().int().positive(), note: z.string().trim().max(200).nullable().default(null) }).parse(req.body);
+    const [e] = await db
+      .insert(s.expenses)
+      .values({ garageId: req.user.garageId, amount: b.amount, note: b.note || null })
+      .returning();
+    return { id: e.id, amount: e.amount, note: e.note, createdAt: e.createdAt.toISOString() };
+  });
+
+  app.delete('/expenses/:id', async (req) => {
+    const { id } = Id.parse(req.params);
+    await db.delete(s.expenses).where(and(eq(s.expenses.id, id), eq(s.expenses.garageId, req.user.garageId)));
+    return { ok: true };
+  });
+
+  /* ----- Service reminders ----- */
+
+  app.get('/reminders', async (req) => listReminders(db, req.user.garageId));
+
+  /** Ready-to-send WhatsApp text for one reminder. */
+  app.get('/reminders/:id/share', async (req) => {
+    const { id } = Id.parse(req.params);
+    const g = req.user.garageId;
+    const row = (await listReminders(db, g)).find((r) => r.id === id);
+    if (!row) throw new HttpError(404, 'Reminder not found');
+    const [garage] = await db.select().from(s.garages).where(eq(s.garages.id, g));
+    const cn = row.customer?.name?.trim();
+    const name = cn && cn !== 'Customer' ? ` ${/\bji$/i.test(cn) ? cn : `${cn} ji`}` : '';
+    const text = [
+      `Namaste${name} 🙏`,
+      `*${garage.name}* se yaad dila rahe hain: aapki ${row.vehicleLabel} (${row.plate}) ki service ka samay ${row.state === 'upcoming' ? 'aa raha' : 'ho gaya'} hai.`,
+      row.dueKm ? `Agli service: ${row.dueKm.toLocaleString('en-IN')} km par.` : '',
+      'Kab aa sakte hain? Reply karke time bata dijiye.',
+      garage.address ? `📍 ${garage.address}` : '',
+      `📞 ${garage.phone}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return { text, phone: row.customer?.phone ?? null };
+  });
+
+  app.post('/reminders/:id/sent', async (req) => {
+    const { id } = Id.parse(req.params);
+    await db
+      .update(s.reminders)
+      .set({ sentAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(s.reminders.id, id), eq(s.reminders.garageId, req.user.garageId)));
+    return { ok: true };
+  });
+
+  app.post('/reminders/:id/done', async (req) => {
+    const { id } = Id.parse(req.params);
+    await db
+      .update(s.reminders)
+      .set({ doneAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(s.reminders.id, id), eq(s.reminders.garageId, req.user.garageId)));
+    return { ok: true };
+  });
+
+  /** Set (or replace) the next-service reminder for a vehicle. */
+  app.post('/vehicles/:id/reminder', async (req) => {
+    const { id } = Id.parse(req.params);
+    const b = z
+      .object({
+        months: z.number().int().min(0).max(36).nullable().default(null),
+        km: z.number().int().min(0).nullable().default(null),
+        /** true: km is a gap from the last reading ("after 3000 km"). */
+        kmIsGap: z.boolean().default(true),
+      })
+      .parse(req.body);
+    if (!b.months && !b.km) throw new HttpError(400, 'Give months or km');
+    await setReminder(db, req.user.garageId, id, { months: b.months, km: b.km, kmIsAbsolute: !b.kmIsGap });
+    return { ok: true };
+  });
 
   /* ----- Jobs ----- */
 
@@ -127,6 +220,35 @@ export async function garageRoutes(app: FastifyInstance) {
     return getJobDetail(db, g, id);
   });
 
+  /* ----- Job photos (before / damage / after) ----- */
+
+  app.post('/jobs/:id/photos', async (req) => {
+    const { id } = Id.parse(req.params);
+    const { tag } = z.object({ tag: PhotoTag.default('before') }).parse(req.query);
+    const g = req.user.garageId;
+    await getJobOrThrow(db, g, id);
+    const [{ n }] = await db.select({ n: count() }).from(s.jobPhotos).where(eq(s.jobPhotos.jobCardId, id));
+    if (n >= 30) throw new HttpError(400, 'A job can have up to 30 photos');
+    const file = await req.file();
+    if (!file) throw new HttpError(400, 'No photo received');
+    const ext = imageExt(file.mimetype, file.filename);
+    const data = await file.toBuffer();
+    const key = await saveFile(g, 'photos', data, ext);
+    const [p] = await db.insert(s.jobPhotos).values({ garageId: g, jobCardId: id, url: key, tag }).returning();
+    return { id: p.id, tag: p.tag, url: fileLink(p.url), createdAt: p.createdAt.toISOString() };
+  });
+
+  app.delete('/jobs/:id/photos/:photoId', async (req) => {
+    const { id, photoId } = z.object({ id: z.string().uuid(), photoId: z.string().uuid() }).parse(req.params);
+    const g = req.user.garageId;
+    const [p] = await db
+      .delete(s.jobPhotos)
+      .where(and(eq(s.jobPhotos.id, photoId), eq(s.jobPhotos.jobCardId, id), eq(s.jobPhotos.garageId, g)))
+      .returning();
+    if (p) await removeFile(p.url);
+    return getJobDetail(db, g, id);
+  });
+
   app.post('/jobs/:id/bill', async (req) => {
     const { id } = Id.parse(req.params);
     const b = z
@@ -160,6 +282,8 @@ export async function garageRoutes(app: FastifyInstance) {
         job.totals.gst ? `GST: ${rupees(job.totals.gst)}` : '',
         `*Total: ${rupees(job.totals.total)}*`,
         '',
+        `📄 Estimate PDF: ${publicBase(req)}${job.pdf.estimate}`,
+        '',
         'Kaam shuru karne ke liye *YES* reply karein.',
       ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
     } else {
@@ -174,6 +298,8 @@ export async function garageRoutes(app: FastifyInstance) {
         `*Total: ${rupees(job.invoice.total)}*`,
         `Paid: ${rupees(job.invoice.paid)}`,
         due > 0 ? `*Baaki: ${rupees(due)}*` : '',
+        '',
+        `📄 Bill PDF: ${publicBase(req)}${job.pdf.bill}`,
         '',
         'Dhanyavaad! 🙏',
       ].filter((l) => l !== '').join('\n');
@@ -204,7 +330,9 @@ export async function garageRoutes(app: FastifyInstance) {
     if (!v) throw new HttpError(404, 'Vehicle not found');
     const [c] = v.customerId ? await db.select().from(s.customers).where(eq(s.customers.id, v.customerId)) : [];
     const jobs = await listJobs(db, g, { vehicleId: id });
+    const reminder = (await listReminders(db, g)).find((r) => r.vehicleId === id) ?? null;
     return {
+      reminder,
       vehicle: v,
       customer: c ? { id: c.id, name: c.name, phone: c.phone, udhaarBalance: c.udhaarBalance } : null,
       jobs,
@@ -252,6 +380,8 @@ export async function garageRoutes(app: FastifyInstance) {
         qty: r.qty,
         buyPrice: r.buyPrice,
         sellPrice: r.sellPrice,
+        gstRate: r.gstRate,
+        hsn: r.hsn,
         // Only parts the garage actually stocks can be "low"; unused starter parts are not.
         low: r.qty <= r.lowStockAt && (r.buyPrice > 0 || r.sellPrice > 0),
         used: r.buyPrice > 0 || r.sellPrice > 0 || r.qty > 0,
@@ -288,6 +418,8 @@ export async function garageRoutes(app: FastifyInstance) {
         buyPrice: z.number().int().nonnegative().optional(),
         aliases: z.array(z.string()).optional(),
         lowStockAt: z.number().nonnegative().optional(),
+        gstRate: z.number().int().min(0).max(40).optional(),
+        hsn: z.string().trim().max(10).nullable().optional(),
       })
       .parse(req.body);
     await db

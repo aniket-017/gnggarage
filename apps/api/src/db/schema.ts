@@ -28,6 +28,10 @@ export const garages = pgTable('garages', {
   logoUrl: text('logo_url'),
   language: text('language').notNull().default('hi'),
   invoicePrefix: text('invoice_prefix').notNull().default('GNG'),
+  /** GST % charged on labour when the garage has a GSTIN (usually 18; 0 for composition scheme). */
+  labourGstRate: integer('labour_gst_rate').notNull().default(18),
+  /** Set by the super admin to block the garage from logging in. */
+  disabledAt: timestamp('disabled_at', { withTimezone: true }),
   jobCounter: integer('job_counter').notNull().default(0),
   invoiceCounter: integer('invoice_counter').notNull().default(0),
 });
@@ -106,13 +110,18 @@ export const jobItems = pgTable(
   (t) => [index('job_items_job_idx').on(t.jobCardId)],
 );
 
-export const jobPhotos = pgTable('job_photos', {
-  ...base,
-  garageId: uuid('garage_id').notNull().references(() => garages.id),
-  jobCardId: uuid('job_card_id').notNull().references(() => jobCards.id),
-  url: text('url').notNull(),
-  tag: text('tag').notNull().default('before'),
-});
+export const jobPhotos = pgTable(
+  'job_photos',
+  {
+    ...base,
+    garageId: uuid('garage_id').notNull().references(() => garages.id),
+    jobCardId: uuid('job_card_id').notNull().references(() => jobCards.id),
+    /** Storage key of the file (see files.ts), not a public URL. */
+    url: text('url').notNull(),
+    tag: text('tag').notNull().default('before'), // before | damage | after
+  },
+  (t) => [index('job_photos_job_idx').on(t.jobCardId)],
+);
 
 export const inventoryItems = pgTable(
   'inventory_items',
@@ -166,12 +175,16 @@ export const payments = pgTable(
   (t) => [index('payments_garage_date_idx').on(t.garageId, t.createdAt)],
 );
 
-export const expenses = pgTable('expenses', {
-  ...base,
-  garageId: uuid('garage_id').notNull().references(() => garages.id),
-  amount: integer('amount').notNull(),
-  note: text('note'),
-});
+export const expenses = pgTable(
+  'expenses',
+  {
+    ...base,
+    garageId: uuid('garage_id').notNull().references(() => garages.id),
+    amount: integer('amount').notNull(),
+    note: text('note'),
+  },
+  (t) => [index('expenses_garage_date_idx').on(t.garageId, t.createdAt)],
+);
 
 export const reminders = pgTable('reminders', {
   ...base,
@@ -180,6 +193,8 @@ export const reminders = pgTable('reminders', {
   dueDate: timestamp('due_date', { withTimezone: true }),
   dueKm: integer('due_km'),
   sentAt: timestamp('sent_at', { withTimezone: true }),
+  /** Customer came back, or the mechanic cleared it: no longer shown. */
+  doneAt: timestamp('done_at', { withTimezone: true }),
   channel: text('channel').notNull().default('whatsapp'),
 });
 

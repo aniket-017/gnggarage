@@ -1,10 +1,11 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { ApplyInput, Language } from '@gng/shared';
 import { db, schema as s } from '../db/index.js';
 import { HttpError, getJobDetail } from '../services.js';
-import { understand, type AiContext } from '../ai/gemini.js';
+import { understand, type AiContext, type InputKind } from '../ai/gemini.js';
+import type { AiResult } from '@gng/shared';
 import { applyCommand } from '../ai/apply.js';
 
 const AUDIO = /^audio\//;
@@ -16,7 +17,8 @@ export async function aiRoutes(app: FastifyInstance) {
   /**
    * Step 1: phone uploads a voice clip or photo.
    * Returns what the AI understood. Nothing is saved to the garage's data yet.
-   * Query: kind=voice|photo, jobId (optional), screen (optional)
+   * Query: kind=voice|photo, jobId (optional), screen (optional),
+   *        hint (optional): what the phone's live speech recogniser heard, sent with the audio.
    */
   app.post('/ai/understand', async (req) => {
     const started = Date.now();
@@ -25,10 +27,11 @@ export async function aiRoutes(app: FastifyInstance) {
         kind: z.enum(['voice', 'photo']),
         jobId: z.string().uuid().optional(),
         screen: z.string().max(40).default('home'),
+        hint: z.string().max(1000).optional(),
       })
       .parse(req.query);
     req.log.info(
-      { kind: q.kind, screen: q.screen, jobId: q.jobId ?? null, garageId: req.user.garageId },
+      { kind: q.kind, screen: q.screen, jobId: q.jobId ?? null, hasHint: Boolean(q.hint), garageId: req.user.garageId },
       '[ai] understand request received',
     );
 
@@ -39,8 +42,8 @@ export async function aiRoutes(app: FastifyInstance) {
     }
     const rawMime = file.mimetype;
     let mimeType = rawMime;
-    // Android records .m4a; some clients send octet-stream.
-    if (q.kind === 'voice' && !AUDIO.test(mimeType)) mimeType = 'audio/mp4';
+    // Android records .m4a (expo-audio) or .wav (live speech recogniser); some clients send octet-stream.
+    if (q.kind === 'voice' && !AUDIO.test(mimeType)) mimeType = /\.wav$/i.test(file.filename ?? '') ? 'audio/wav' : 'audio/mp4';
     if (q.kind === 'photo' && !IMAGE.test(mimeType)) mimeType = 'image/jpeg';
     const data = await file.toBuffer();
     req.log.info(
@@ -58,7 +61,7 @@ export async function aiRoutes(app: FastifyInstance) {
       throw new HttpError(400, 'Recording is too short. Hold the button and speak.');
     }
 
-    const { garageId, userId } = req.user;
+    const { garageId } = req.user;
     const ctx = await buildContext(garageId, q.screen, q.jobId);
     req.log.info(
       {
@@ -72,7 +75,7 @@ export async function aiRoutes(app: FastifyInstance) {
 
     let result;
     try {
-      result = await understand({ data, mimeType }, q.kind, ctx);
+      result = await understand({ data, mimeType }, q.kind, ctx, { hint: q.hint });
     } catch (err) {
       req.log.error(
         { err, ms: Date.now() - started, kind: q.kind, bytes: data.length },
@@ -81,35 +84,26 @@ export async function aiRoutes(app: FastifyInstance) {
       throw err;
     }
 
-    const latencyMs = Date.now() - started;
-    const [cmd] = await db
-      .insert(s.aiCommands)
-      .values({
-        garageId,
-        userId,
-        kind: q.kind,
-        mimeType,
-        transcript: result.transcript,
-        intent: result.intent,
-        resultJson: result,
-        latencyMs,
-      })
-      .returning({ id: s.aiCommands.id });
+    return saveCommand(req, q.kind, mimeType, result, started);
+  });
 
-    req.log.info(
-      {
-        commandId: cmd.id,
-        intent: result.intent,
-        transcript: result.transcript?.slice(0, 120) ?? null,
-        reply: result.reply?.slice(0, 120) ?? null,
-        plate: result.plate,
-        items: result.items?.length ?? 0,
-        complaints: result.complaints?.length ?? 0,
-        latencyMs,
-      },
-      '[ai] understand ok',
-    );
-    return { commandId: cmd.id, result };
+  /**
+   * Same as /ai/understand, but the phone sends the words its live speech recogniser heard
+   * instead of audio (older Android phones that can't save the audio while transcribing).
+   */
+  app.post('/ai/understand-text', async (req) => {
+    const started = Date.now();
+    const b = z
+      .object({
+        text: z.string().trim().min(2, 'Nothing was heard. Please speak again.').max(2000),
+        jobId: z.string().uuid().nullable().optional(),
+        screen: z.string().max(40).default('home'),
+      })
+      .parse(req.body);
+    req.log.info({ screen: b.screen, jobId: b.jobId ?? null, textLen: b.text.length }, '[ai] understand-text request');
+    const ctx = await buildContext(req.user.garageId, b.screen, b.jobId ?? undefined);
+    const result = await understand(null, 'text', ctx, { text: b.text });
+    return saveCommand(req, 'text', null, result, started);
   });
 
   /** Step 2: mechanic tapped ✓ on the confirm card (possibly after editing). */
@@ -140,6 +134,40 @@ export async function aiRoutes(app: FastifyInstance) {
       throw err;
     }
   });
+}
+
+/** Log the command (to measure accuracy later) and return it to the phone. */
+async function saveCommand(req: FastifyRequest, kind: InputKind, mimeType: string | null, result: AiResult, started: number) {
+  const { garageId, userId } = req.user;
+  const latencyMs = Date.now() - started;
+  const [cmd] = await db
+    .insert(s.aiCommands)
+    .values({
+      garageId,
+      userId,
+      kind,
+      mimeType,
+      transcript: result.transcript,
+      intent: result.intent,
+      resultJson: result,
+      latencyMs,
+    })
+    .returning({ id: s.aiCommands.id });
+  req.log.info(
+    {
+      commandId: cmd.id,
+      kind,
+      intent: result.intent,
+      transcript: result.transcript?.slice(0, 120) ?? null,
+      reply: result.reply?.slice(0, 120) ?? null,
+      plate: result.plate,
+      items: result.items?.length ?? 0,
+      complaints: result.complaints?.length ?? 0,
+      latencyMs,
+    },
+    '[ai] understand ok',
+  );
+  return { commandId: cmd.id, result };
 }
 
 async function buildContext(garageId: string, screen: string, jobId?: string): Promise<AiContext> {

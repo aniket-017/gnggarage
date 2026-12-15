@@ -16,18 +16,43 @@ import {
   setJobStatus,
   touchJob,
   type Q,
+  setReminder,
 } from '../services.js';
 
 /**
  * Carry out a command the mechanic has confirmed on the confirm card.
  * Runs in one transaction: either everything saves or nothing does.
  */
+/** Lines read aloud when the amounts come from the database, per app language. Digits read fine in every voice. */
+const SAY = {
+  hi: {
+    bill: (total: number, paid: number, due: number) =>
+      due > 0 ? `बिल ${total} रुपये। ${paid} रुपये मिले, ${due} रुपये उधार।` : `बिल ${total} रुपये, पूरा पैसा मिल गया।`,
+    payment: (amt: number, left: number) => `${amt} रुपये मिले। बाकी उधार ${left} रुपये।`,
+    summary: (got: number, udhaar: number) => `आज ${got} रुपये मिले। कुल उधार ${udhaar} रुपये।`,
+  },
+  mr: {
+    bill: (total: number, paid: number, due: number) =>
+      due > 0 ? `बिल ${total} रुपये. ${paid} रुपये मिळाले, ${due} रुपये उधार.` : `बिल ${total} रुपये, पूर्ण पैसे मिळाले.`,
+    payment: (amt: number, left: number) => `${amt} रुपये मिळाले. बाकी उधार ${left} रुपये.`,
+    summary: (got: number, udhaar: number) => `आज ${got} रुपये मिळाले. एकूण उधार ${udhaar} रुपये.`,
+  },
+  en: {
+    bill: (total: number, paid: number, due: number) =>
+      due > 0 ? `Bill ${total} rupees. Got ${paid}, ${due} rupees on credit.` : `Bill ${total} rupees, fully paid.`,
+    payment: (amt: number, left: number) => `Got ${amt} rupees. ${left} rupees still due.`,
+    summary: (got: number, udhaar: number) => `Today you collected ${got} rupees. Total udhaar ${udhaar} rupees.`,
+  },
+};
+
 export async function applyCommand(
   garageId: string,
   r: AiResult,
   jobId: string | null,
 ): Promise<ApplyResponse> {
   return db.transaction(async (tx) => {
+    const [g] = await tx.select({ language: s.garages.language }).from(s.garages).where(eq(s.garages.id, garageId));
+    const say = SAY[(g?.language as keyof typeof SAY) ?? 'hi'] ?? SAY.hi;
     const needJob = async () => {
       if (jobId) return getJobOrThrow(tx, garageId, jobId);
       // No open job on screen: try the plate that was spoken.
@@ -110,14 +135,18 @@ export async function applyCommand(
           mode: r.paymentMode,
         });
         const msg = due > 0 ? `Bill ${rupees(invoice.total)}: ${rupees(paidNow)} mila, ${rupees(due)} udhaar` : `Bill ${rupees(invoice.total)} paid`;
-        return { ok: true, message: msg, jobId: job.id };
+        return { ok: true, message: msg, jobId: job.id, speak: say.bill(invoice.total, paidNow, due) };
       }
 
       case 'record_payment': {
         if (!r.paymentAmount) throw new HttpError(400, 'Amount not understood');
         const customer = await resolveCustomer(tx, garageId, r, jobId);
         const c = await recordUdhaarPayment(tx, garageId, customer.id, r.paymentAmount, r.paymentMode ?? 'cash');
-        return { ok: true, message: `${rupees(r.paymentAmount)} received. Baaki udhaar ${rupees(c.udhaarBalance)}` };
+        return {
+          ok: true,
+          message: `${rupees(r.paymentAmount)} received. Baaki udhaar ${rupees(c.udhaarBalance)}`,
+          speak: say.payment(r.paymentAmount, c.udhaarBalance),
+        };
       }
 
       case 'add_stock': {
@@ -134,14 +163,7 @@ export async function applyCommand(
 
       case 'set_reminder': {
         const job = await needJob();
-        const due = new Date();
-        due.setMonth(due.getMonth() + (r.reminderMonths ?? (r.reminderKm ? 0 : 3)));
-        await tx.insert(s.reminders).values({
-          garageId,
-          vehicleId: job.vehicleId,
-          dueDate: r.reminderMonths || !r.reminderKm ? due : null,
-          dueKm: r.reminderKm ? Math.round(r.reminderKm) : null,
-        });
+        await setReminder(tx, garageId, job.vehicleId, { months: r.reminderMonths, km: r.reminderKm });
         return { ok: true, message: 'Reminder set', jobId: job.id };
       }
 
@@ -158,6 +180,7 @@ export async function applyCommand(
           ok: true,
           message: `Aaj ${rupees(summary.collected)} mila, kul udhaar ${rupees(summary.totalUdhaar)}`,
           summary,
+          speak: say.summary(summary.collected, summary.totalUdhaar),
         };
       }
 

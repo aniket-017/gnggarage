@@ -4,12 +4,16 @@ import type { JobStatus } from '@gng/shared';
 export const colors = {
   navy: '#0E1A2B',
   navySoft: '#1C2C45',
+  /** Lines and tiles on the navy header. */
+  navyLine: 'rgba(255,255,255,0.10)',
+  navyTile: 'rgba(255,255,255,0.07)',
+  navyMuted: '#9FAABD',
   amber: '#F5A524',
   amberDark: '#B97700',
   amberTint: '#FFF4DE',
-  bg: '#F3F4F6',
+  bg: '#EEF0F4',
   card: '#FFFFFF',
-  border: '#E2E5EA',
+  border: '#E1E5EB',
   text: '#0E1A2B',
   textSoft: '#5D6776',
   textFaint: '#8A93A1',
@@ -54,3 +58,31 @@ export const shadow = {
   shadowOffset: { width: 0, height: 4 },
   elevation: 3,
 };
+
+/** Resting cards: a soft lift instead of a border. */
+export const cardShadow = {
+  shadowColor: '#0E1A2B',
+  shadowOpacity: 0.06,
+  shadowRadius: 10,
+  shadowOffset: { width: 0, height: 3 },
+  elevation: 2,
+};
+
+/**
+ * Anek Devanagari (Ek Type, Mumbai) for headings, amounts, buttons and labels; the same face as the
+ * website. It covers English, Hindi, Marathi and ₹. Body text stays on the phone's system font.
+ * fontWeight is reset because the weight is in the font file itself.
+ */
+export const fontFiles = {
+  AnekDevanagari_500Medium: require('../../assets/fonts/AnekDevanagari_500Medium.ttf'),
+  AnekDevanagari_600SemiBold: require('../../assets/fonts/AnekDevanagari_600SemiBold.ttf'),
+  AnekDevanagari_700Bold: require('../../assets/fonts/AnekDevanagari_700Bold.ttf'),
+  AnekDevanagari_800ExtraBold: require('../../assets/fonts/AnekDevanagari_800ExtraBold.ttf'),
+};
+
+export const font = {
+  medium: { fontFamily: 'AnekDevanagari_500Medium', fontWeight: 'normal' },
+  semibold: { fontFamily: 'AnekDevanagari_600SemiBold', fontWeight: 'normal' },
+  bold: { fontFamily: 'AnekDevanagari_700Bold', fontWeight: 'normal' },
+  heavy: { fontFamily: 'AnekDevanagari_800ExtraBold', fontWeight: 'normal' },
+} as const;

@@ -1,16 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { JOB_STATUSES, rupees, type JobItem, type JobStatus, type PaymentMode } from '@gng/shared';
+import { JOB_STATUSES, rupees, type ItemKind, type JobItem, type JobStatus, type PaymentMode } from '@gng/shared';
 import { FormModal } from '@/components/FormModal';
+import { JobPhotos } from '@/components/JobPhotos';
 import { MicDock } from '@/components/MicDock';
 import { Button, Card, ErrorBanner, Field, Loading, Money, PlateChip, SectionTitle, Segmented, StatusChip } from '@/components/ui';
 import { api } from '@/lib/api';
 import { paymentLabel, statusLabel } from '@/lib/i18n';
+import { openPdf, sharePdf } from '@/lib/pdf';
 import { errorText, useSession } from '@/lib/session';
-import { colors, radius, space, statusColor, type } from '@/lib/theme';
+import { cardShadow, colors, font, radius, space, type } from '@/lib/theme';
 import { useLoad, useScreenContext } from '@/lib/useLoad';
 import { openWhatsApp } from '@/lib/whatsapp';
 
@@ -26,6 +28,12 @@ export default function JobScreen() {
   const job = useLoad(() => api.job(id), [id]);
   const [editItem, setEditItem] = useState<JobItem | null>(null);
   const [itemForm, setItemForm] = useState({ qty: '', rate: '' });
+  const [addOpen, setAddOpen] = useState(false);
+  const stripRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [addForm, setAddForm] = useState<{ kind: ItemKind; name: string; qty: string; rate: string }>({ kind: 'part', name: '', qty: '1', rate: '' });
+  const [complaintOpen, setComplaintOpen] = useState(false);
+  const [complaintText, setComplaintText] = useState('');
+  const stock = useLoad(() => api.stock());
   const [billOpen, setBillOpen] = useState(false);
   const [billAmount, setBillAmount] = useState('');
   const [billMode, setBillMode] = useState<PaymentMode>('cash');
@@ -67,6 +75,11 @@ export default function JobScreen() {
   }
 
   const due = d.invoice ? d.invoice.total - d.invoice.paid : 0;
+  const q = addForm.name.trim().toLowerCase();
+  const stockMatches = (stock.data ?? [])
+    .filter((r) => !q || r.name.toLowerCase().includes(q) || r.aliases.some((a) => a.toLowerCase().includes(q)))
+    .slice(0, 12);
+  const addTotal = (Number(addForm.qty.replace(',', '.')) || 1) * (Number(addForm.rate) || 0);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -108,38 +121,97 @@ export default function JobScreen() {
         </Card>
 
         {/* Status strip: tap to move the job along */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip}>
+        <ScrollView
+          ref={stripRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.strip}
+          onContentSizeChange={() => {
+            // Bring the current step into view.
+            const idx = STRIP.indexOf(d.status === 'closed' ? 'billed' : d.status);
+            stripRef.current?.scrollTo({ x: Math.max(0, idx - 1) * 118, animated: false });
+          }}
+        >
           {STRIP.map((s, i) => {
             const idx = STRIP.indexOf(d.status === 'closed' ? 'billed' : d.status);
             const done = i <= idx;
             const current = s === d.status;
-            const c = statusColor[s];
             return (
               <Pressable
                 key={s}
                 disabled={locked || s === 'billed'}
                 onPress={() => run('status', () => api.setStatus(id, s))}
-                style={[styles.step, done && { backgroundColor: c.bg, borderColor: c.fg }, current && { borderWidth: 2 }]}
+                style={[styles.step, done && !current && styles.stepDone, current && styles.stepNow]}
+                accessibilityState={{ selected: current }}
               >
-                <Ionicons name={done ? 'checkmark-circle' : 'ellipse-outline'} size={16} color={done ? c.fg : colors.textFaint} />
-                <Text style={[styles.stepText, done && { color: c.fg }]}>{statusLabel[lang][s]}</Text>
+                <Ionicons
+                  name={current ? 'radio-button-on' : done ? 'checkmark-circle' : 'ellipse-outline'}
+                  size={16}
+                  color={current ? colors.amber : done ? colors.green : colors.textFaint}
+                />
+                <Text style={[styles.stepText, done && !current && { color: colors.green }, current && { color: colors.white }]}>{statusLabel[lang][s]}</Text>
               </Pressable>
             );
           })}
         </ScrollView>
 
-        <SectionTitle>{t('complaints')}</SectionTitle>
+        <SectionTitle
+          right={
+            !locked ? (
+              <Button title={t('add')} icon="add-circle-outline" variant="ghost" compact onPress={() => { setComplaintText(''); setErr(null); setComplaintOpen(true); }} />
+            ) : undefined
+          }
+        >
+          {t('complaints')}
+        </SectionTitle>
         <View style={styles.complaints}>
           {d.complaints.length === 0 ? <Text style={styles.muted}>—</Text> : null}
           {d.complaints.map((c, i) => (
             <View key={i} style={styles.complaint}>
               <Ionicons name="alert-circle" size={16} color={colors.amberDark} />
               <Text style={styles.complaintText}>{c}</Text>
+              {!locked ? (
+                <Pressable
+                  hitSlop={12}
+                  accessibilityLabel="Remove"
+                  onPress={() => run('complaint', () => api.updateComplaints(id, d.complaints.filter((_, j) => j !== i)))}
+                >
+                  <Ionicons name="close-circle" size={22} color={colors.textFaint} />
+                </Pressable>
+              ) : null}
             </View>
           ))}
         </View>
 
-        <SectionTitle>{t('items')}</SectionTitle>
+        <JobPhotos
+          job={d}
+          onError={setErr}
+          onChanged={() => {
+            void job.reload();
+            refresh();
+          }}
+        />
+
+        <SectionTitle
+          right={
+            !locked ? (
+              <Button
+                title={t('add')}
+                icon="add-circle-outline"
+                variant="ghost"
+                compact
+                onPress={() => {
+                  setAddForm({ kind: 'part', name: '', qty: '1', rate: '' });
+                  setErr(null);
+                  setAddOpen(true);
+                  void stock.reload();
+                }}
+              />
+            ) : undefined
+          }
+        >
+          {t('items')}
+        </SectionTitle>
         <Card style={{ paddingVertical: space.sm }}>
           {d.items.length === 0 ? <Text style={[styles.muted, { paddingVertical: space.md }]}>{t('noItems')}</Text> : null}
           {d.items.map((it, i) => (
@@ -181,15 +253,43 @@ export default function JobScreen() {
             <>
               <View style={styles.rowBetween}>
                 <Text style={styles.muted}>{d.invoice.number} · {t('paid')}</Text>
-                <Text style={[styles.muted, { color: colors.green, fontWeight: '700' }]}>{rupees(d.invoice.paid)}</Text>
+                <Text style={[styles.muted, { color: colors.green, ...font.bold }]}>{rupees(d.invoice.paid)}</Text>
               </View>
               {due > 0 ? (
                 <View style={styles.rowBetween}>
                   <Text style={[styles.muted, { color: colors.amberDark }]}>{t('due')}</Text>
-                  <Text style={{ color: colors.amberDark, fontWeight: '800', fontSize: type.bodyLg }}>{rupees(due)}</Text>
+                  <Text style={{ color: colors.amberDark, ...font.heavy, fontSize: type.bodyLg }}>{rupees(due)}</Text>
                 </View>
               ) : null}
             </>
+          ) : null}
+          {d.items.length ? (
+            <View style={styles.pdfRow}>
+              <Button
+                title={t('pdf')}
+                icon="document-text-outline"
+                variant="ghost"
+                compact
+                onPress={() => void openPdf(d.pdf.bill ?? d.pdf.estimate)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title={t('sharePdf')}
+                icon="share-social-outline"
+                variant="ghost"
+                compact
+                loading={busy === 'pdf'}
+                onPress={() =>
+                  void run('pdf', () =>
+                    sharePdf(
+                      d.pdf.bill ?? d.pdf.estimate,
+                      d.invoice ? `Bill-${d.invoice.number}.pdf` : `Estimate-${d.number}-${d.vehicle.plate}.pdf`,
+                    ),
+                  )
+                }
+                style={{ flex: 1 }}
+              />
+            </View>
           ) : null}
         </Card>
       </ScrollView>
@@ -227,7 +327,7 @@ export default function JobScreen() {
       <FormModal visible={!!editItem} title={editItem?.name ?? ''} onClose={() => setEditItem(null)}>
         <View style={{ flexDirection: 'row', gap: space.md }}>
           <View style={{ flex: 1 }}><Field label={t('qty')} keyboardType="decimal-pad" value={itemForm.qty} onChangeText={(v) => setItemForm({ ...itemForm, qty: v })} /></View>
-          <View style={{ flex: 1.4 }}><Field label={t('rate')} keyboardType="number-pad" value={itemForm.rate} onChangeText={(v) => setItemForm({ ...itemForm, rate: v })} style={{ fontWeight: '800' }} /></View>
+          <View style={{ flex: 1.4 }}><Field label={t('rate')} keyboardType="number-pad" value={itemForm.rate} onChangeText={(v) => setItemForm({ ...itemForm, rate: v })} style={{ ...font.heavy }} /></View>
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
           <Button
@@ -255,6 +355,90 @@ export default function JobScreen() {
         </View>
       </FormModal>
 
+      <FormModal visible={addOpen} title={t('addLine')} onClose={() => setAddOpen(false)}>
+        {err ? <ErrorBanner text={err} /> : null}
+        <Segmented<ItemKind>
+          value={addForm.kind}
+          onChange={(k) => setAddForm({ ...addForm, kind: k })}
+          options={[
+            { value: 'part', label: t('part') },
+            { value: 'labour', label: t('labour') },
+          ]}
+        />
+        <Field
+          label={t('itemName')}
+          value={addForm.name}
+          onChangeText={(v) => setAddForm({ ...addForm, name: v })}
+          placeholder={addForm.kind === 'part' ? 'Brake shoe' : 'Service labour'}
+        />
+        {addForm.kind === 'part' && stockMatches.length ? (
+          <View style={{ gap: space.sm }}>
+            <Text style={styles.small}>{t('fromStock')}</Text>
+            <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+              {stockMatches.map((r) => (
+                <Pressable
+                  key={r.id}
+                  onPress={() => setAddForm({ ...addForm, name: r.name, rate: r.sellPrice ? String(r.sellPrice) : addForm.rate })}
+                  style={[styles.stockChip, addForm.name === r.name && { borderColor: colors.navy, borderWidth: 2 }]}
+                >
+                  <Text style={styles.stockChipName}>{r.name}</Text>
+                  <Text style={[styles.small, r.low && { color: colors.red }]}>
+                    {r.sellPrice ? rupees(r.sellPrice) : '₹ ?'} · {r.qty} {t('inStock')}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+        <View style={{ flexDirection: 'row', gap: space.md }}>
+          <View style={{ flex: 1 }}>
+            <Field label={t('qty')} keyboardType="decimal-pad" value={addForm.qty} onChangeText={(v) => setAddForm({ ...addForm, qty: v })} />
+          </View>
+          <View style={{ flex: 1.4 }}>
+            <Field label={t('rate')} keyboardType="number-pad" value={addForm.rate} onChangeText={(v) => setAddForm({ ...addForm, rate: v.replace(/[^0-9]/g, '') })} style={{ ...font.heavy }} placeholder="₹" />
+          </View>
+        </View>
+        <Button
+          title={addTotal ? `${t('add')} · ${rupees(addTotal)}` : t('add')}
+          icon="add-circle"
+          variant="accent"
+          loading={busy === 'add'}
+          disabled={!addForm.name.trim()}
+          onPress={async () => {
+            const qty = Number(addForm.qty.replace(',', '.'));
+            const ok = await run('add', () =>
+              api.addItems(id, [
+                {
+                  kind: addForm.kind,
+                  name: addForm.name.trim(),
+                  qty: qty > 0 ? qty : 1,
+                  // Blank rate: the server uses the stock price if the part is in stock.
+                  rate: addForm.rate ? Math.round(Number(addForm.rate)) : null,
+                },
+              ]),
+            );
+            if (ok) setAddOpen(false);
+          }}
+        />
+      </FormModal>
+
+      <FormModal visible={complaintOpen} title={t('addComplaint')} onClose={() => setComplaintOpen(false)}>
+        {err ? <ErrorBanner text={err} /> : null}
+        <Field label={t('complaints')} value={complaintText} onChangeText={setComplaintText} placeholder={t('complaintPh')} multiline style={{ minHeight: 64, paddingTop: 14 }} />
+        <Button
+          title={t('add')}
+          icon="add-circle"
+          variant="accent"
+          loading={busy === 'complaint-add'}
+          disabled={!complaintText.trim()}
+          onPress={async () => {
+            const extra = complaintText.split(/[,\n]/).map((c) => c.trim()).filter(Boolean);
+            const ok = await run('complaint-add', () => api.updateComplaints(id, [...d.complaints, ...extra]));
+            if (ok) setComplaintOpen(false);
+          }}
+        />
+      </FormModal>
+
       <FormModal visible={billOpen} title={`${t('makeBill')} · ${rupees(d.totals.total)}`} onClose={() => setBillOpen(false)}>
         {err ? <ErrorBanner text={err} /> : null}
         <Text style={styles.muted}>{t('billPaymentQ')}</Text>
@@ -268,10 +452,10 @@ export default function JobScreen() {
           options={(['cash', 'upi', 'card', 'udhaar'] as PaymentMode[]).map((m) => ({ value: m, label: paymentLabel[lang][m] }))}
         />
         {billMode !== 'udhaar' ? (
-          <Field label={t('paid')} keyboardType="number-pad" value={billAmount} onChangeText={setBillAmount} style={{ fontSize: 24, fontWeight: '800' }} />
+          <Field label={t('paid')} keyboardType="number-pad" value={billAmount} onChangeText={setBillAmount} style={{ fontSize: 24, ...font.heavy }} />
         ) : null}
         {billMode !== 'udhaar' && Number(billAmount) < d.totals.total ? (
-          <Text style={{ color: colors.amberDark, fontWeight: '700', fontSize: type.body }}>
+          <Text style={{ color: colors.amberDark, ...font.bold, fontSize: type.body }}>
             {t('due')} ({t('udhaar')}): {rupees(d.totals.total - (Number(billAmount) || 0))}
           </Text>
         ) : null}
@@ -294,28 +478,34 @@ export default function JobScreen() {
 
 const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  vehicle: { fontSize: type.title, fontWeight: '800', color: colors.text },
+  vehicle: { fontSize: type.title, ...font.heavy, color: colors.text },
   metaRow: { flexDirection: 'row', gap: space.lg, flexWrap: 'wrap' },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  metaText: { fontSize: type.body, color: colors.textSoft, fontWeight: '600' },
+  metaText: { fontSize: type.body, color: colors.textSoft, ...font.semibold },
   contactRow: { flexDirection: 'row', gap: space.sm },
   contactBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.bg, borderRadius: radius.pill, paddingHorizontal: space.md, minHeight: 44 },
-  contactText: { fontSize: type.body, fontWeight: '700', color: colors.navy },
+  contactText: { fontSize: type.body, ...font.bold, color: colors.navy },
   strip: { gap: space.sm, paddingVertical: space.lg },
   step: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, minHeight: 44, borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.white },
-  stepText: { fontSize: type.small, fontWeight: '700', color: colors.textFaint },
+  stepDone: { backgroundColor: colors.greenTint, borderColor: colors.greenTint },
+  stepNow: { backgroundColor: colors.navy, borderColor: colors.navy, ...cardShadow },
+  stepText: { fontSize: type.small, ...font.bold, color: colors.textFaint },
   complaints: { gap: space.sm },
   complaint: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: colors.amberTint, borderRadius: radius.md, padding: space.md },
-  complaintText: { fontSize: type.body, fontWeight: '600', color: colors.text, flex: 1 },
+  complaintText: { fontSize: type.body, ...font.semibold, color: colors.text, flex: 1 },
   muted: { fontSize: type.body, color: colors.textSoft },
   item: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, minHeight: 60 },
   itemBorder: { borderTopWidth: 1, borderTopColor: colors.border },
   kind: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.amberTint, alignItems: 'center', justifyContent: 'center' },
-  itemName: { fontSize: type.bodyLg, fontWeight: '700', color: colors.text },
+  itemName: { fontSize: type.bodyLg, ...font.bold, color: colors.text },
   itemSub: { fontSize: type.small, color: colors.textSoft, fontVariant: ['tabular-nums'] },
-  itemAmt: { fontSize: type.bodyLg, fontWeight: '800', color: colors.text, fontVariant: ['tabular-nums'] },
+  itemAmt: { fontSize: type.bodyLg, ...font.heavy, color: colors.text, fontVariant: ['tabular-nums'] },
   totals: { gap: space.sm },
-  totalLabel: { fontSize: type.bodyLg, fontWeight: '800', color: colors.textSoft },
+  pdfRow: { flexDirection: 'row', gap: space.sm, marginTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.md },
+  small: { fontSize: type.small, color: colors.textSoft },
+  stockChip: { backgroundColor: colors.white, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border, paddingHorizontal: space.md, paddingVertical: space.sm, minHeight: 56, justifyContent: 'center', maxWidth: 200 },
+  stockChipName: { fontSize: type.body, ...font.bold, color: colors.text },
+  totalLabel: { fontSize: type.bodyLg, ...font.heavy, color: colors.textSoft },
   actionBar: {
     position: 'absolute',
     left: 0,
